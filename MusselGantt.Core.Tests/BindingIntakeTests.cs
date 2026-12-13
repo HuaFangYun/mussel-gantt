@@ -430,6 +430,168 @@ public sealed class BindingIntakeTests
     }
 
     [Fact]
+    public void ATaskItemReplacedWithAnotherItemWithTheSameIdKeepsItsSubtasksDependenciesAndAssignments()
+    {
+        var project = new Project
+        {
+            Jobs = [Item(1, "g", Nov(2), Nov(3)), Item(2, "a", Nov(2), Nov(3), 1), Item(3, "b", Nov(4), Nov(5))],
+            Steps = [new Step { From = 2, To = 3 }],
+            Members = [new Member { Id = 1, Name = "A" }],
+            Duties = [new Duty { JobId = 3, MemberId = 1 }]
+        };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        var group = Item(1, "g2", Nov(2), Nov(3));
+        var job = Item(3, "b2", Nov(4), Nov(6));
+
+        project.Jobs[2] = job;
+        Assert.Equal((1, 1, 1, 1), (gantt.Snapshot.Dependencies.Length, gantt.Find("3")!.Assignments.Length, project.Steps.Count, project.Duties.Count));
+        project.Jobs[0] = group;
+
+        Assert.Equal(["1", "2", "3"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal(("g2", "1", "b2", F(Nov(6))), (gantt.Find("1")!.Name, gantt.Find("2")!.ParentId, gantt.Find("3")!.Name, gantt.Find("3")!.Finish));
+        Assert.Equal(("2", "3"), (gantt.Snapshot.Dependencies.Single().PredecessorId, gantt.Snapshot.Dependencies.Single().SuccessorId));
+        Assert.Equal(["1"], gantt.Find("3")!.Assignments.Select(static x => x.ResourceId));
+        Assert.Equal([1, 2, 3], project.Jobs.Select(static x => x.Id));
+        Assert.Equal((1, 1), (project.Steps.Count, project.Duties.Count));
+        job.Title = "b3";
+        group.Title = "g3";
+        Assert.Equal(("g3", "b3"), (gantt.Find("1")!.Name, gantt.Find("3")!.Name));
+    }
+
+    [Fact]
+    public void AResourceItemReplacedWithAnotherItemWithTheSameIdKeepsItsAssignments()
+    {
+        var project = new Project
+        {
+            Jobs = [Item(1, "a", Nov(2), Nov(3))],
+            Members = [new Member { Id = 1, Name = "A" }],
+            Duties = [new Duty { JobId = 1, MemberId = 1 }]
+        };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        var member = new Member { Id = 1, Name = "A2" };
+
+        project.Members[0] = member;
+
+        Assert.Equal("A2", gantt.Snapshot.FindResource("1")!.Name);
+        Assert.Equal((1, 1), (gantt.Find("1")!.Assignments.Length, project.Duties.Count));
+        member.Name = "A3";
+        Assert.Equal("A3", gantt.Snapshot.FindResource("1")!.Name);
+    }
+
+    [Fact]
+    public void AnItemReplacedWithTheSameValuesIsTheOneThatComesBackWithTheUndoOfADelete()
+    {
+        var project = new Project { Jobs = [Item(1, "a", Nov(2), Nov(3))], Members = [new Member { Id = 1, Name = "A" }] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+        var job = Item(1, "a", Nov(2), Nov(3));
+        var member = new Member { Id = 1, Name = "A" };
+        project.Jobs[0] = job;
+        project.Members[0] = member;
+
+        gantt.Delete(["1"]);
+        gantt.DeleteResources(["1"]);
+        gantt.Undo();
+        gantt.Undo();
+
+        Assert.Same(job, Assert.Single(project.Jobs));
+        Assert.Same(member, Assert.Single(project.Members));
+    }
+
+    [Fact]
+    public void RefreshTakesAnotherTaskItemWithTheSameIdAsTheSameTask()
+    {
+        var plan = new PlainPlan
+        {
+            Tasks =
+            [
+                new PlainTask { Id = 1, Name = "g", Begin = Nov(2), End = Nov(3) },
+                new PlainTask { Id = 2, Name = "a", Begin = Nov(2), End = Nov(3), Parent = 1 }
+            ]
+        };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(plan).Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Name(static x => x.Name).Start(static x => x.Begin).Finish(static x => x.End).Parent(static x => x.Parent));
+        var events = new List<GanttChangedEventArgs>();
+        gantt.Changed += (_, e) => events.Add(e);
+        var group = new PlainTask { Id = 1, Name = "g", Begin = Nov(2), End = Nov(3) };
+        plan.Tasks[0] = group;
+
+        binding.Refresh();
+
+        Assert.Equal(["1", "2"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal("1", gantt.Find("2")!.ParentId);
+        Assert.Equal(2, plan.Tasks.Count);
+        Assert.Empty(events);
+        group.Name = "g2";
+        binding.Refresh();
+        Assert.Equal("g2", gantt.Find("1")!.Name);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AParentAndItsChildSwappedInsideAnUpdateAreTakenInEitherOrder(bool childFirst)
+    {
+        var project = new Project { Jobs = [Item(1, "g", Nov(2), Nov(3)), Item(2, "a", Nov(2), Nov(3), 1)] };
+        var gantt = new Gantt();
+        BindAll(gantt, project);
+
+        using (gantt.BeginUpdate())
+        {
+            project.Jobs[childFirst ? 1 : 0].ParentId = childFirst ? null : 2;
+            project.Jobs[childFirst ? 0 : 1].ParentId = childFirst ? 2 : null;
+        }
+
+        Assert.Equal(["2", "1"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal("2", gantt.Find("1")!.ParentId);
+    }
+
+    [Fact]
+    public void RefreshTurnsAChainOfParentsUpsideDown()
+    {
+        var plan = new PlainPlan
+        {
+            Tasks =
+            [
+                new PlainTask { Id = 1, Name = "a", Begin = Nov(2), End = Nov(3) },
+                new PlainTask { Id = 2, Name = "b", Begin = Nov(2), End = Nov(3), Parent = 1 },
+                new PlainTask { Id = 3, Name = "c", Begin = Nov(2), End = Nov(3), Parent = 2 }
+            ]
+        };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(plan).Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Name(static x => x.Name).Start(static x => x.Begin).Finish(static x => x.End).Parent(static x => x.Parent));
+        plan.Tasks[0].Parent = 2;
+        plan.Tasks[1].Parent = 3;
+        plan.Tasks[2].Parent = null;
+
+        binding.Refresh();
+
+        Assert.Equal(["3", "2", "1"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal(("3", "2"), (gantt.Find("2")!.ParentId, gantt.Find("1")!.ParentId));
+    }
+
+    [Fact]
+    public void ParentsThatMakeACycleAreStillRefused()
+    {
+        var plan = new PlainPlan
+        {
+            Tasks =
+            [
+                new PlainTask { Id = 1, Name = "a", Begin = Nov(2), End = Nov(3) },
+                new PlainTask { Id = 2, Name = "b", Begin = Nov(2), End = Nov(3), Parent = 1 }
+            ]
+        };
+        var gantt = new Gantt();
+        var binding = gantt.Bind(plan).Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Name(static x => x.Name).Start(static x => x.Begin).Finish(static x => x.End).Parent(static x => x.Parent));
+        plan.Tasks[0].Parent = 2;
+
+        Assert.Throws<GanttException>(binding.Refresh);
+        Assert.Equal([null, "1"], gantt.Snapshot.Tasks.Select(static x => x.ParentId));
+    }
+
+    [Fact]
     public void ATaskTakenWithItsAssignmentsKeepsItsDates()
     {
         var project = new Project { Members = [new Member { Id = 1, Name = "A" }] };
@@ -582,6 +744,29 @@ public sealed class BindingIntakeTests
         gantt.Replace(gantt.Find("1")! with { Constraint = null });
         Assert.Null(job.Limit);
         Assert.Null(job.LimitDate);
+    }
+
+    [Fact]
+    public void DatesTheConstraintBringsBackAreWrittenBackWithoutAChange()
+    {
+        var job = Item(1, "a", Nov(9), Nov(10));
+        job.Limit = GanttConstraintType.StartNoEarlierThan;
+        job.LimitDate = S(Nov(9));
+        var project = new Project { Jobs = [job] };
+        var gantt = new Gantt();
+        gantt.Bind(project).Tasks(static x => x.Jobs, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End).Constraint(static x => x.Limit, static x => x.LimitDate));
+        var version = gantt.Snapshot.Version;
+        var changed = 0;
+        gantt.Changed += (_, _) => changed++;
+
+        using (gantt.BeginUpdate())
+        {
+            job.Begin = S(Nov(3));
+            job.End = F(Nov(4));
+        }
+
+        Assert.Equal((S(Nov(9)), F(Nov(10))), (job.Begin, job.End));
+        Assert.Equal((version, 0), (gantt.Snapshot.Version, changed));
     }
 
     [Fact]

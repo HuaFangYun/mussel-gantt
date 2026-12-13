@@ -23,14 +23,15 @@ internal static class Dates
 
     public static DateOnly Day(DateTime time) => DateOnly.FromDateTime(time);
 
+    public static DateOnly Day(DateTime time, bool end) => end ? EndDay(time) : Day(time);
+
     public static DateOnly EndDay(DateTime time) => FinishDay(DateTime.MinValue, time);
 
-    public static DateOnly StartDay(GanttTask task) => Day(task.Start);
+    public static DateOnly StartDay(GanttTask task) => Day(task.Start, task.Kind == GanttTaskKind.Milestone);
 
-    public static DateOnly FinishDay(GanttTask task) => FinishDay(task.Start, task.Finish);
+    public static DateOnly FinishDay(GanttTask task) => task.Kind == GanttTaskKind.Milestone ? EndDay(task.Finish) : FinishDay(task.Start, task.Finish);
 
-    public static DateOnly ConstraintDay(GanttConstraint constraint) =>
-        ConstraintRules.EndOf(constraint.Type) == GanttTaskEnd.Start ? Day(constraint.Date) : EndDay(constraint.Date);
+    public static DateOnly ConstraintDay(GanttConstraint constraint, bool milestone) => Day(constraint.Date, ConstraintRules.AtFinish(constraint.Type, milestone));
 
     public static DateOnly FinishDay(DateTime start, DateTime finish) =>
         (finish > start) && (finish.TimeOfDay == TimeSpan.Zero) ? DateOnly.FromDateTime(finish).AddDays(-1) : DateOnly.FromDateTime(finish);

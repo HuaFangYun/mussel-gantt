@@ -136,6 +136,7 @@ public sealed class ReorderE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.TouchAsync("touchStart", (x, y));
         await sample.TouchAsync("touchEnd");
         await Expect(sample.Row("fix")).ToHaveClassAsync(new Regex("mussel-gantt-selected"));
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-movable"));
         var pages = await SamplePage.RectAsync(sample.Row("pages"));
         var version = await sample.VersionAsync();
 

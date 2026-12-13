@@ -307,6 +307,21 @@ public sealed class ResourceViewTests : BunitContext
     }
 
     [Fact]
+    public async Task ADropThatArrivesAfterTheViewSwitchedToTheTasksIsRefusedWithoutMovingTheDates()
+    {
+        var gantt = Staffed();
+        var view = RenderView(gantt);
+        var stamp = Stamp(view);
+
+        view.Render(static parameters => parameters.Add(static p => p.ViewMode, GanttViewMode.Tasks));
+        var result = await Reassign(view, "a", Nov(3), 2, 7, stamp);
+
+        Assert.Equal((false, "The schedule has changed. Try again."), (result.Accepted, result.Reason));
+        Assert.Equal(Nov(2), DateOnly.FromDateTime(gantt.Find("a")!.Start));
+        Assert.Equal("p1:100", Assigned(gantt, "a"));
+    }
+
+    [Fact]
     public async Task AResourceThatAlreadyHasTheTaskOnlyMovesTheDates()
     {
         var gantt = Staffed();
@@ -469,7 +484,7 @@ public sealed class ResourceViewTests : BunitContext
         var view = RenderView(gantt);
 
         var added = await view.InvokeAsync(() => view.Instance.CommitAddTaskAsync(Nov(9).DayNumber, Nov(10).DayNumber, false, 0, null));
-        var pasted = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(2, "Name", [["x"], ["y"], ["z"]], added.Rejections, null));
+        var pasted = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(2, "Name", [["x"], ["y"], ["z"]], Stamp(view), added.Rejections, null));
 
         Assert.False(added.Accepted);
         Assert.True(pasted.Accepted);
@@ -514,8 +529,6 @@ public sealed class ResourceViewTests : BunitContext
         view.InvokeAsync(() => view.Instance.CommitTaskAsync(GanttOperation.Move, id, date.DayNumber, false, view.Instance.Gantt.Snapshot.Version, 0, new GanttSelection { TaskIds = [id] }, from, to, stamp ?? Stamp(view)));
 
     private static string AnchorRows(IRenderedComponent<MusselGanttView> view) => view.Find(".mussel-gantt").GetAttribute("data-anchor")!.Split(' ', 2)[1];
-
-    private static int Stamp(IRenderedComponent<MusselGanttView> view) => Int32.Parse(view.Find(".mussel-gantt").GetAttribute("data-row-stamp")!, CultureInfo.InvariantCulture);
 
     private static string Assigned(Gantt gantt, string id) =>
         String.Join(",", gantt.Find(id)!.Assignments.Select(static x => String.Create(CultureInfo.InvariantCulture, $"{x.ResourceId}:{x.Units}")));

@@ -157,6 +157,45 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
             """,
             new[] { from, to });
 
+    public Task HoldAnswersAsync(params string[] names) =>
+        page.EvaluateAsync(
+            """
+            names => {
+                const proto = DotNet.DotNetObject.prototype;
+                const invoke = proto.invokeMethodAsync;
+                window.held = [];
+                window.answers = [];
+                proto.invokeMethodAsync = function (name, ...args) {
+                    const answer = invoke.call(this, name, ...args);
+                    answer.then(value => window.answers.push({ name, value }), () => { });
+                    if (!names.includes(name)) {
+                        return answer;
+                    }
+
+                    window.bridge = this;
+                    return new Promise((resolve, reject) => window.held.push(() => answer.then(resolve, reject)));
+                };
+            }
+            """,
+            names);
+
+    public Task WaitForHeldAsync(int count) =>
+        page.WaitForFunctionAsync("count => window.held.length === count", count, new() { Timeout = 10_000 });
+
+    public Task ReleaseAnswerAsync() =>
+        page.EvaluateAsync("() => { window.held.shift()(); return new Promise(resolve => setTimeout(resolve, 0)); }");
+
+    public Task WaitForAnswerAsync(string name) =>
+        page.WaitForFunctionAsync("name => window.answers.some(x => x.name === name)", name, new() { Timeout = 10_000 });
+
+    public async Task<JsonElement> AnswerAsync(string name)
+    {
+        await WaitForAnswerAsync(name).ConfigureAwait(false);
+        return await page.EvaluateAsync<JsonElement>("name => window.answers.find(x => x.name === name).value", name).ConfigureAwait(false);
+    }
+
+    public Task<int> AnswerCountAsync(string name) => page.EvaluateAsync<int>("name => window.answers.filter(x => x.name === name).length", name);
+
     public Task WaitForSettledAsync(long version) =>
         page.WaitForFunctionAsync(
             "version => (Number(document.querySelector('.mussel-gantt').dataset.version) > version) && !document.querySelector('.mussel-gantt-ghost')",

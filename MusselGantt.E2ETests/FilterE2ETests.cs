@@ -140,6 +140,7 @@ public sealed class FilterE2ETests(AppFixture app) : IClassFixture<AppFixture>, 
 
         await sample.Cell("p0g2t18", "Number").ClickAsync();
         await sample.ScrollToAsync(scroll[0], 7);
+        await sample.Page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
         top = await TopAsync(sample, "p0g2t18");
         await sample.Keyboard.PressAsync("F3");
 

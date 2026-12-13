@@ -323,6 +323,12 @@ public sealed class Gantt
         }
 
         var after = editor.Build((updateDepth > 0 ? updateBefore!.Version : before.Version) + 1);
+        if ((updateDepth == 0) && !ChangeSet.Between(before, after, editor.Changes).HasChanges)
+        {
+            binding?.Write(editor.Changes.ToArgs(before, before, origin, options?.Tag));
+            return;
+        }
+
         if (binding?.Check(before, after, editor.Changes) is { } refusal)
         {
             throw new GanttException(refusal.Message);
@@ -350,6 +356,12 @@ public sealed class Gantt
         }
 
         var after = editor.Build(before.Version + 1);
+        var net = ChangeSet.Between(before, after, editor.Changes);
+        if (!net.HasChanges)
+        {
+            return new GanttPreview(before, before, net, 0);
+        }
+
         return new GanttPreview(before, after, editor.Changes, editor.PushedCount) { Refusal = binding?.Check(before, after, editor.Changes)?.Reason };
     }
 

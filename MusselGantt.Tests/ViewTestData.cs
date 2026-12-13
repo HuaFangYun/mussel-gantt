@@ -6,6 +6,8 @@ internal static class ViewTestData
 {
     public static DateOnly Nov(int day) => new(2026, 11, day);
 
+    public static int Stamp(IRenderedComponent<MusselGanttView> view) => Int32.Parse(view.Find(".mussel-gantt").GetAttribute("data-row-stamp")!, CultureInfo.InvariantCulture);
+
     public static DateTime S(DateOnly date) => date.ToDateTime(new TimeOnly(8, 0));
 
     public static DateTime F(DateOnly date) => date.ToDateTime(new TimeOnly(17, 0));

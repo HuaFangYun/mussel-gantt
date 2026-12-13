@@ -517,6 +517,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         if (scan)
         {
             var removed = ids.Where(x => !positions.ContainsKey(x.Key)).Select(static x => x.Value).ToList();
+            TakeReplacements(editor, current, removed, changed);
             if (removed.Count > 0)
             {
                 editor.DeleteTasks(removed);
@@ -536,7 +537,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             }
 
             var task = ReadTask(item, taskId, existing, x => editor.WorkOf(x, editor.IsGroup(x.Id)));
-            if ((task.ParentId is { } parentId) && (editor.Find(parentId) is null))
+            if (Waits(editor, task))
             {
                 deferred.Add(item);
                 continue;
@@ -583,11 +584,24 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             }
         }
 
-        foreach (var item in deferred)
+        while (deferred.Count > 0)
         {
-            var taskId = ids[item];
-            var existing = editor.Find(taskId)!;
-            Update(editor, existing, ReadTask(item, taskId, existing, x => editor.WorkOf(x, editor.IsGroup(x.Id))), Touch);
+            var waiting = new List<TItem>();
+            foreach (var item in deferred)
+            {
+                if (!TakeDeferred(editor, item, Touch, false))
+                {
+                    waiting.Add(item);
+                }
+            }
+
+            if (waiting.Count == deferred.Count)
+            {
+                TakeDeferred(editor, waiting[0], Touch, true);
+                waiting.RemoveAt(0);
+            }
+
+            deferred = waiting;
         }
 
         if (scan)
@@ -742,6 +756,49 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         items.Clear();
         ids.Clear();
         dirty.Clear();
+    }
+
+    private void TakeReplacements(SnapshotEditor editor, IEnumerable<TItem> current, List<string> removed, List<TItem> changed)
+    {
+        if (removed.Count == 0)
+        {
+            return;
+        }
+
+        var gone = new HashSet<string>(removed, StringComparer.Ordinal);
+        foreach (var item in current)
+        {
+            if (!ids.ContainsKey(item) && (id!.Read(item) is { } taskId) && gone.Remove(taskId))
+            {
+                Untrack(taskId);
+                Track(item, taskId);
+                if (editor.Find(taskId) is { } task)
+                {
+                    remembered.AddOrUpdate(task, item);
+                }
+
+                changed.Add(item);
+            }
+        }
+
+        removed.RemoveAll(x => !gone.Contains(x));
+    }
+
+    private static bool Waits(SnapshotEditor editor, GanttTask task) =>
+        (task.ParentId is { } parentId) && ((editor.Find(parentId) is null) || editor.IsDescendant(parentId, task.Id));
+
+    private bool TakeDeferred(SnapshotEditor editor, TItem item, Action<string?> touch, bool force)
+    {
+        var taskId = ids[item];
+        var existing = editor.Find(taskId)!;
+        var task = ReadTask(item, taskId, existing, x => editor.WorkOf(x, editor.IsGroup(x.Id)));
+        if (!force && Waits(editor, task))
+        {
+            return false;
+        }
+
+        Update(editor, existing, task, touch);
+        return true;
     }
 
     private void Update(SnapshotEditor editor, GanttTask existing, GanttTask task, Action<string?> touch)

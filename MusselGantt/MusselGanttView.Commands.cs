@@ -39,6 +39,8 @@ public sealed partial class MusselGanttView
         await Commands.ExecuteForSelectionAsync(name, Selection, value).ConfigureAwait(true);
     }
 
+    internal Task CommandRowsChangedAsync() => RejectCommandAsync(Reason(GanttReasonKind.Changed));
+
     internal async Task RefreshCommandsAsync()
     {
         Commands.Refresh();
@@ -640,10 +642,12 @@ public sealed partial class MusselGanttView
         }
     }
 
-    private async Task RejectCommandAsync(GanttReason reason)
+    private Task RejectCommandAsync(GanttReason reason) => RejectAsync(GanttOperation.Command, reason);
+
+    private async Task RejectAsync(GanttOperation operation, GanttReason reason)
     {
         var localized = Gantt.EffectiveOptions.Localize(reason);
-        await CommitRejected.InvokeAsync(new GanttCommitRejectedEventArgs(GanttOperation.Command, localized)).ConfigureAwait(true);
+        await CommitRejected.InvokeAsync(new GanttCommitRejectedEventArgs(operation, localized)).ConfigureAwait(true);
         await ShowRejectionAsync(new ScriptCommitResult(false, Gantt.Snapshot.Version, localized.Message, rejections)).ConfigureAwait(true);
     }
 

@@ -21,17 +21,23 @@ internal readonly record struct TimePlace(TimeAxis Axis, bool Hourly)
 {
     public static long Minutes(DateTime time) => time.Ticks / TimeSpan.TicksPerMinute;
 
-    public double Start(DateTime time) => Hourly ? Axis.X(time) : Axis.X(Dates.Day(time));
+    public double Start(DateTime time, bool end = false) => Hourly ? Axis.X(time) : Axis.X(Dates.Day(time, end));
 
     public double Finish(DateTime start, DateTime finish) => Hourly ? Axis.X(finish) : Axis.XEnd(Dates.FinishDay(start, finish));
 
     public double End(DateTime time) => Hourly ? Axis.X(time) : Axis.XEnd(Dates.EndDay(time));
 
-    public double Point(DateTime time) => Hourly ? Axis.X(time) : Axis.X(Dates.Day(time)) + (Axis.DayWidth / 2);
+    public double Point(DateTime time, bool end = false) => Hourly ? Axis.X(time) : Axis.X(Dates.Day(time, end)) + (Axis.DayWidth / 2);
+
+    public double Point(GanttTask task) => Point(task.Start, task.Kind == GanttTaskKind.Milestone);
 
     public long StartValue(DateTime time) => Hourly ? Minutes(time) : Dates.Day(time).DayNumber;
 
+    public long StartValue(GanttTask task) => Hourly ? Minutes(task.Start) : Dates.StartDay(task).DayNumber;
+
     public long FinishValue(DateTime start, DateTime finish) => Hourly ? Minutes(finish) : Dates.FinishDay(start, finish).DayNumber;
+
+    public long FinishValue(GanttTask task) => Hourly ? Minutes(task.Finish) : Dates.FinishDay(task).DayNumber;
 
     public bool SameSlot(DateTime start, DateTime finish) => Hourly ? start == finish : Dates.Day(start) == Dates.FinishDay(start, finish);
 }

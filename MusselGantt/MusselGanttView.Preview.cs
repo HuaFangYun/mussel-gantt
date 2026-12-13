@@ -159,7 +159,7 @@ public sealed partial class MusselGanttView
         BarRowData shape;
         if (IsMark(before, origin, row))
         {
-            var center = Place.Point(origin.Start);
+            var center = Place.Point(origin);
             var half = Geometry.MarkHalf(RowHeight, barHeight);
             shape = new BarRowData(string.Empty, origin.Kind == GanttTaskKind.Milestone ? BarShape.Diamond : BarShape.Dot, center - half, center + half, center - half)
             {

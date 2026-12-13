@@ -110,7 +110,7 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 
 ### Tasks
 
-- The start and the finish are times (`DateTime`, a wall-clock time without a time zone; `Kind` is not used). The finish is the time work ends: a one-day task starts at the start of the working time of its day and finishes at its end (8:00 and 17:00 by default), so the date of the finish is its last day. A finish at 0:00 of a calendar that works up to 24:00 shows as the day before (24:00). Added in 2.0.0 (dates before)
+- The start and the finish are times (`DateTime`, a wall-clock time without a time zone; `Kind` is not used). The finish is the time work ends: a one-day task starts at the start of the working time of its day and finishes at its end (8:00 and 17:00 by default), so the date of the finish is its last day. A finish at 0:00 of a calendar that works up to 24:00 shows as the day before (24:00), and so does a milestone at 0:00 with its constraint. Added in 2.0.0 (dates before)
 - A task without children always has a start and a finish, and the finish is never before the start. There are no tasks without dates
 - The duration is the working time from the start to the finish, by the calendar of the task (Counting working time in Scheduling)
 - A milestone starts and finishes at the same time, and its duration is 0. It has no children. Showing a task with a duration as a mark is added later, when needed
@@ -170,7 +170,7 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 - `Gantt.Snapshot` is the current snapshot (`GanttSnapshot`). It is immutable and can be read from any thread. Each change makes a new snapshot that shares the unchanged elements with the previous one. Its number (`Version`) grows by 1 with each change
 - Only the methods of `Gantt` change a Gantt: add, delete and replace tasks, dependencies and resources, change dates and progress, change parents and the order, rename IDs, and change the calendars and the status date. `Replace` takes an element made with `with`. A binding writes through the same methods (Binding to app objects)
 - Writing to a `Gantt` is not thread-safe. A Gantt passed to a view is written from the synchronization context of the view (`InvokeAsync`)
-- One call is one change. Dependent changes (pushed successors, the descendants and dependencies of deleted tasks, the assignments and children of deleted resources, the tasks and resources of deleted calendars) are in the same change. The changes inside `BeginUpdate` become one change when the outermost scope ends
+- One call is one change. Dependent changes (pushed successors, the descendants and dependencies of deleted tasks, the assignments and children of deleted resources, the tasks and resources of deleted calendars) are in the same change. The changes inside `BeginUpdate` become one change when the outermost scope ends. A call or a scope that leaves the Gantt as it was (a start held at its constraint date, for example) is no change: there is no new snapshot, no `Gantt.Changed` and no step in the history
 - Writing checks the following, and throws without changing the snapshot when one fails
   - IDs are unique
   - Parents, dependency ends, assigned resources and the parents of resources exist
@@ -347,7 +347,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 | Number | The row number or the WBS number |
 | Name | The name, indented by level. Groups have an expand and collapse mark, and their names are bold |
 | Duration | The duration with the unit text, rounded to 2 decimal places: in working days in the day precision and in working hours in the hour precision, unless `DurationUnit` chooses (days, hours or minutes) |
-| Start, finish | The date with the day of the week, and the time in the hour precision (`H:mm`). On the finish side (finish, deadline, finish constraints, baseline finish), 0:00 is written as 24:00 of the day before |
+| Start, finish | The date with the day of the week, and the time in the hour precision (`H:mm`). On the finish side (finish, deadline, finish constraints, baseline finish, and the start, the constraints and the baseline start of a milestone), 0:00 is written as 24:00 of the day before |
 | Predecessors | The list of predecessors (in the form `2FS+3d`) |
 | Resources | The names of the assigned resources. Units other than 100% follow the name as in MS Project (`Sato [50%]`) |
 | Progress | A small bar at the left, and the % at the right (the ! of delays before the %) |
@@ -472,6 +472,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 - The calendar shows the non-working days and the names and colors of dates
 - Starting edit with F2 or a double-click shows no calendar that follows the typed date. The calendar opens with ▼ and Alt+Down (instead of the calendar in edit of MusselSheet)
 - Delete with cells selected clears the values of the columns that can be empty (name, predecessors, resources, notes, deadline, the constraint type with its date, and task calendar), and does nothing in the other columns. Delete with rows selected deletes the tasks (Selection, commands and keys)
+- A paste, fill, clear or copy of a range of cells, and a command or menu item on a range chosen with Shift, use the rows shown when they were asked for: when the rows have changed by the time they run (a group collapsed just before, for example), they are refused as changed and write or copy nothing
 
 ### Date format
 
@@ -672,7 +673,7 @@ Tasks are drawn in the rows of the timeline. In the day precision, every shape l
 |---|---|
 | Ordinary task | A bar in the vertical middle of the row |
 | One-day task (an ordinary task that starts and finishes on the same date; in the hour precision, at the same time) | A circle. A parameter of the view can make it a bar |
-| Milestone | A diamond in the middle of the column of its date |
+| Milestone | A diamond in the middle of the column of its date (the date shown in the table) |
 | Group | A bar of the same shape as an ordinary one, with a frame |
 | Total row (Table) | The same as a group |
 
@@ -932,7 +933,7 @@ Wrapping HTML of the app, such as a row of a list of work not yet planned, in `M
 ### Where the task goes
 
 - A view takes the drag over its timeline, the empty row included. Over its other parts (the table, the time scale and the total row), the not-allowed cursor shows and a release adds nothing. A read-only view, a view with `DropEnabled` off or without the timeline, a view of a Gantt bound to a read-only list of tasks, and a view in another operation, awaiting a commit (`Wait`) or showing the change preview do not take it. A filter does not stop it
-- The task starts at the unit under the pointer: the day in the day precision, and the unit of the lower tier in the hour precision (the day at tiers of days or coarser). A start in non-working time goes to the next start of working time, and in the hour precision so does a start at the end of working time, except for a milestone. The finish counts the duration in working time by the calendar of the task. While Alt is held, nothing snaps to working time, and the duration counts calendar days (elapsed time in the hour precision), as when dragging bars (Snapping)
+- The task starts at the unit under the pointer: the day in the day precision, and the unit of the lower tier in the hour precision (the day at tiers of days or coarser). In the day precision, a milestone goes to the end of the working time of the day, as a date entered for it. A start in non-working time goes to the next start of working time, and in the hour precision so does a start at the end of working time, except for a milestone. The finish counts the duration in working time by the calendar of the task. While Alt is held, nothing snaps to working time, and the duration counts calendar days (elapsed time in the hour precision), as when dragging bars (Snapping)
 - A duration of 0 makes a milestone. Without a duration, or with a negative one, the task takes one working day, or one working hour in the hour precision. Without a unit, the duration is in the unit of the duration column
 - In the task view, a line between rows shows the place, as when dragging rows: after the row above the line under the same parent, or the first child when that row is an expanded group. Over the empty row, the line is at its top. Under a task whose "other fields" are turned off, the line turns red, the reason shows beside the pointer, and a release adds nothing
 - In the resource view, the task gets the resource of the row under the pointer at 100% (none on the unassigned row) and goes to the end of the top level. Its finish also counts the calendar of that resource
@@ -1130,6 +1131,7 @@ On release, on a cell commit, and when a command runs, JS sends the operation an
 | 7 | The model is written. Dependent changes are in the same change | — |
 | 8 | The after event (`…ed`) and `Gantt.Changed` | — |
 
+- When the result leaves the Gantt as it was (an earlier start held at its constraint date, for example), the commit is accepted and steps 5 to 8 are skipped
 - When a commit is rejected, the commits sent before JS received that answer are rejected too, without a reason (as in MusselDiagram)
 - When the Gantt changes while step 5 or 6 is awaited, steps 1 to 4 run again (the preview is drawn again)
 - Checks that wait (asking a server, for example) belong in step 6
@@ -1285,7 +1287,9 @@ An app that keeps its schedule in its own classes (for a database, for example) 
 
 - Changes of the objects come in through `INotifyPropertyChanged` and `INotifyCollectionChanged`, and through `Refresh()` for plain objects. They count as writes of the app: pushes are computed and written back to the other items, and they are not recorded in the undo history (`Skip`, like updates from a server)
 - Values that depend on each other, such as the start and the finish, are changed inside `BeginUpdate`, and are taken in together when the outermost scope ends. Values that break the rules throw, as with the methods
+- Values the rules move (a start held at its constraint date, for example) are written back to the item. When the Gantt stays as it was, they are written back without `Gantt.Changed`
 - Replacing or resetting a list reads everything again and clears the history
+- Replacing an item in a list with another item with the same ID (at its index, or before one `Refresh()`) reads the other item again as the same task or resource, which keeps its child tasks, dependencies and assignments
 - Removing the item of a parent removes the child tasks and their items too, and the assignments of the tasks removed in the same intake. Values the app changes inside `Changed` are taken in right after. ID changes are applied before the other changes
 - To go back to what was saved, the app reads its data again and calls `Refresh()`
 

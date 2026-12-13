@@ -1,5 +1,7 @@
 namespace MusselGantt;
 
+using System.Text.Json;
+
 using MusselGantt.Internal;
 
 using static MusselGantt.ViewTestData;
@@ -221,6 +223,22 @@ public sealed class ReorderTests : BunitContext
         Assert.Equal((true, true, true), (first.Accepted, second.Accepted, dates.Accepted));
         Assert.Equal(["k", "c"], reordered);
         Assert.Equal((Changed, Changed, Changed, Changed), (moved.Reason, added.Reason, hidden.Reason, gone.Reason));
+        Assert.Equal(["c", "k"], Children(gantt, "h"));
+    }
+
+    [Fact]
+    public async Task RowsChosenBeforeTheRowsChangedMoveNoOtherRow()
+    {
+        var gantt = Tree();
+        var view = RenderView(gantt);
+        var version = gantt.Snapshot.Version;
+        using var stale = JsonDocument.Parse($$"""{"tasks":[],"links":[],"from":2,"to":3,"rows":true,"stamp":{{Stamp(view)}},"excluded":[]}""");
+        await view.InvokeAsync(() => view.Instance.OnToggleAsync("g"));
+
+        var result = await view.InvokeAsync(() => view.Instance.CommitReorderAsync(null, version, 0, view.Instance.SelectionOf(stale.RootElement)));
+
+        Assert.Equal((false, Changed), (result.Accepted, result.Reason));
+        Assert.Equal(["x", "g", "h", "y"], Children(gantt, null));
         Assert.Equal(["c", "k"], Children(gantt, "h"));
     }
 

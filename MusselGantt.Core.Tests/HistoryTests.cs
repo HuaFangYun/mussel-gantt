@@ -140,6 +140,26 @@ public sealed class HistoryTests
     }
 
     [Fact]
+    public void AWriteThatChangesNothingIsNotAChange()
+    {
+        var gantt = Create(Task("a", Nov(2), Nov(4)));
+        gantt.Replace(gantt.Find("a")! with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(9))) });
+        gantt.SetProgress("a", 10);
+        gantt.Undo();
+        var version = gantt.Snapshot.Version;
+        var changed = 0;
+        gantt.Changed += (_, _) => changed++;
+
+        gantt.SetStart("a", S(Nov(3)));
+
+        Assert.Equal((Nov(9), Nov(11)), DatesOf(gantt, "a"));
+        Assert.Equal((version, 0), (gantt.Snapshot.Version, changed));
+        Assert.True(gantt.CanRedo);
+        gantt.Undo();
+        Assert.Equal((Nov(2), Nov(4)), DatesOf(gantt, "a"));
+    }
+
+    [Fact]
     public void ModifiedFollowsTheSavedContent()
     {
         var gantt = Create(Task("a", Nov(2), Nov(2)));

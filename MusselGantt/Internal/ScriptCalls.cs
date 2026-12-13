@@ -115,7 +115,7 @@ internal sealed record ScriptState(bool ReadOnly, bool Wait, bool Clicks, bool D
     public bool Drops { get; init; }
 }
 
-internal sealed record ScriptInitial(ScriptState State, ScriptCalendar Calendar, IReadOnlyList<string> Resources, IReadOnlyList<string> CalendarNames, ScriptTexts Texts, IReadOnlyList<ScriptCommand> Commands);
+internal sealed record ScriptInitial(ScriptState State, ScriptCalendar Calendar, IReadOnlyDictionary<string, ScriptCalendar> TaskCalendars, IReadOnlyList<string> Resources, IReadOnlyList<string> CalendarNames, ScriptTexts Texts, IReadOnlyList<ScriptCommand> Commands);
 
 internal sealed record ScriptCommitResult(bool Accepted, long Version, string? Reason, int Rejections, string? Id = null, string? Notice = null);
 

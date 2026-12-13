@@ -108,6 +108,18 @@ public sealed class TimePrecisionTests : BunitContext
     }
 
     [Fact]
+    public void CirclesThatDoNotFillTheirDayGiveTheirTimesToTheScriptInTheDayPrecision()
+    {
+        var gantt = Hours();
+        gantt.Add(new GanttTask { Id = "c", Name = "c", Start = At(Nov(4), 10), Finish = At(Nov(4), 14) });
+        gantt.Add(Task("d", Nov(5), Nov(5)));
+        var day = RenderView(gantt, GanttPrecision.Day, 24);
+
+        Assert.Equal($"{Minutes(At(Nov(4), 10))} {Minutes(At(Nov(4), 14))}", day.Find(".mussel-gantt-task.mussel-gantt-dot[data-id='c']").GetAttribute("data-times"));
+        Assert.Null(day.Find(".mussel-gantt-task.mussel-gantt-dot[data-id='d']").GetAttribute("data-times"));
+    }
+
+    [Fact]
     public void GoingBackToTheDayPrecisionBringsTheDayWidthUnderItsLimitAndReportsIt()
     {
         var reported = new List<double>();
@@ -231,15 +243,15 @@ public sealed class TimePrecisionTests : BunitContext
         var view = RenderView(gantt, GanttPrecision.Hour, 240);
 
         Assert.Equal((null, "1", "2", "1"), (CalendarKey(view, "a"), CalendarKey(view, "b"), CalendarKey(view, "c"), CalendarKey(view, "d")));
-        var sent = (JsonElement)Assert.Single(controller.Invocations["setTaskCalendars"]).Arguments[0]!;
+        var sent = ((JsonElement)Assert.Single(module.Invocations["attach"]).Arguments[3]!).GetProperty("taskCalendars");
         Assert.Equal(["1", "2"], sent.EnumerateObject().Select(static x => x.Name));
         Assert.Equal([480, 720], sent.GetProperty("1").GetProperty("weekTimes")[1].EnumerateArray().Select(static x => x.GetInt32()));
         Assert.Contains(3, sent.GetProperty("2").GetProperty("off").EnumerateArray().Select(static x => x.GetInt32()));
+        Assert.Empty(controller.Invocations["setTaskCalendars"]);
 
         await view.InvokeAsync(() => gantt.SetCalendars([new GanttCalendar(), Mornings(11), NoWednesday()], GanttCalendar.Default.Id));
 
-        Assert.Equal(2, controller.Invocations["setTaskCalendars"].Count);
-        var changed = (JsonElement)controller.Invocations["setTaskCalendars"][1].Arguments[0]!;
+        var changed = (JsonElement)Assert.Single(controller.Invocations["setTaskCalendars"]).Arguments[0]!;
         Assert.Equal([480, 660], changed.GetProperty("1").GetProperty("weekTimes")[1].EnumerateArray().Select(static x => x.GetInt32()));
         Assert.Equal("1", CalendarKey(view, "b"));
     }

@@ -240,6 +240,66 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task AReassignWaitingBehindAnotherAnswerIsRefusedAfterTheViewSwitchedToTheTasks(string mode)
+    {
+        var sample = await OpenAsync(mode);
+        var width = await sample.NumberAsync("day-width");
+        var start = await StartAsync(sample, "batch", "aoki");
+        var api = await SamplePage.RectAsync((await BarAsync(sample, "api", "aoki")).Locator(".mussel-gantt-rest").First);
+        await sample.HoldAnswersAsync("CommitTaskAsync");
+
+        await sample.DragAsync(X(api), Y(api), X(api) + width, Y(api));
+        await sample.WaitForHeldAsync(1);
+        var batch = await SamplePage.RectAsync((await BarAsync(sample, "batch", "aoki")).Locator(".mussel-gantt-rest").First);
+        var sato = await SamplePage.RectAsync(Person(sample, "sato"));
+        await sample.Mouse.MoveAsync(X(batch), Y(batch));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync(X(batch) + (float)(2 * width), Y(sato), new() { Steps = 10 });
+        await sample.Page.WaitForFunctionAsync(
+            "([top, bottom]) => { const b = [...document.querySelectorAll('.mussel-gantt-ghost .mussel-gantt-rest')].at(-1)?.getBoundingClientRect(); return (b !== undefined) && (b.y + (b.height / 2) >= top) && (b.y + (b.height / 2) <= bottom); }",
+            new[] { sato[1], sato[1] + sato[3] });
+        await sample.Mouse.UpAsync();
+        await sample.Page.Locator("[data-action=view-mode]").GetByText("タスク", new() { Exact = true }).ClickAsync();
+        await Expect(Person(sample, "aoki")).ToHaveCountAsync(0);
+        await sample.ReleaseAnswerAsync();
+        var answer = await sample.AnswerAsync("CommitReassignAsync");
+
+        Assert.Equal(start, await sample.DayAsync("batch", "start"));
+        Assert.False(answer.GetProperty("accepted").GetBoolean());
+        await Expect(sample.Reason).ToHaveTextAsync("予定が変わりました。もう一度行ってください");
+        await sample.Page.Locator("[data-action=view-mode]").GetByText("リソース", new() { Exact = true }).ClickAsync();
+        await Expect(TaskRow(sample, "batch", "aoki")).ToHaveCountAsync(1);
+        await Expect(TaskRow(sample, "batch", "sato")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task TheDropRowsThatArriveAfterTheRowsChangedOfferNoRowAndChangeNothing()
+    {
+        var sample = await OpenAsync("server");
+        var version = await sample.VersionAsync();
+        var shape = await SamplePage.RectAsync((await BarAsync(sample, "pages", "sato")).Locator(".mussel-gantt-rest").First);
+        await sample.HoldAnswersAsync("DropRows");
+
+        await sample.Mouse.MoveAsync(X(shape), Y(shape));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync(X(shape), Y(shape) + 8, new() { Steps = 4 });
+        await sample.WaitForHeldAsync(1);
+        await sample.Page.EvaluateAsync("() => window.bridge.invokeMethodAsync('ToggleResourceAsync', 'aoki')");
+        await Expect(Person(sample, "aoki")).ToHaveAttributeAsync("aria-expanded", "false");
+        var sato = await SamplePage.RectAsync(Person(sample, "sato"));
+        await sample.Mouse.MoveAsync(X(shape), Y(sato), new() { Steps = 4 });
+        await sample.ReleaseAnswerAsync();
+        var ghosts = await sample.Page.EvaluateAsync<double[]>("() => [...document.querySelectorAll('.mussel-gantt-ghost .mussel-gantt-rest')].map(x => { const b = x.getBoundingClientRect(); return b.y + (b.height / 2); })");
+        await sample.Mouse.UpAsync();
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
+
+        Assert.Equal(version, await sample.VersionAsync());
+        await Expect(TaskRow(sample, "pages", "sato")).ToHaveCountAsync(1);
+        Assert.Equal((0, false), (await sample.AnswerCountAsync("CommitReassignAsync"), ghosts.Any(y => (y >= sato[1]) && (y <= sato[1] + sato[3]))));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task OverallocatedNamesInTheRangeAndLoadTextsWhileZoomingStayReadable(string mode)
     {
         var sample = await OpenAsync(mode);

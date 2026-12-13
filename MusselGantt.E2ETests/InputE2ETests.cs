@@ -303,6 +303,86 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Cell("api", "Name")).ToHaveTextAsync("API の実装");
     }
 
+    [Fact]
+    public async Task ClearingARangeThatACollapseOvertookIsRefusedAndClearsNoOtherTask()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+
+        await sample.Cell("pages", "Name").ClickAsync();
+        await sample.Cell("api", "Name").ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+        await sample.HoldAnswersAsync();
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                document.querySelector('.mussel-gantt-table [data-toggle="plan"]').click();
+                document.querySelector('.mussel-gantt-sink').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', code: 'Delete', bubbles: true, cancelable: true }));
+            }
+            """);
+        var answer = await sample.AnswerAsync("ClearCellsAsync");
+
+        await Expect(sample.Row("needs")).ToHaveCountAsync(0);
+        await Expect(Name(sample, "test")).ToHaveTextAsync("テスト");
+        await Expect(Name(sample, "accept")).ToHaveTextAsync("受け入れテスト");
+        Assert.False(answer.GetProperty("accepted").GetBoolean());
+        await Expect(sample.Reason).ToHaveTextAsync("予定が変わりました。もう一度行ってください");
+        await Expect(Name(sample, "pages")).ToHaveTextAsync("画面の作成");
+        await Expect(Name(sample, "api")).ToHaveTextAsync("API の作成");
+    }
+
+    [Fact]
+    public async Task DeletingRowsThatACollapseOvertookIsRefusedAndDeletesNoOtherTask()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+
+        await sample.Cell("pages", "Number").ClickAsync();
+        await sample.Cell("api", "Number").ClickAsync(new() { Modifiers = [KeyboardModifier.Shift] });
+        await sample.HoldAnswersAsync();
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                document.querySelector('.mussel-gantt-table [data-toggle="plan"]').click();
+                document.querySelector('.mussel-gantt-sink').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', code: 'Delete', bubbles: true, cancelable: true }));
+            }
+            """);
+        await sample.WaitForAnswerAsync("ExecuteCommandAsync");
+
+        await Expect(sample.Row("needs")).ToHaveCountAsync(0);
+        await Expect(sample.Reason).ToHaveTextAsync("予定が変わりました。もう一度行ってください");
+        Assert.Equal((1, 1, 1, 1), (await sample.Row("test").CountAsync(), await sample.Row("accept").CountAsync(), await sample.Row("pages").CountAsync(), await sample.Row("api").CountAsync()));
+    }
+
+    [Fact]
+    public async Task CopyingCellsThatACollapseOvertookIsRefusedAndCopiesNothing()
+    {
+        var sample = await OpenAsync("large", "server");
+
+        await sample.Cell("p0g0t0", "Name").ClickAsync();
+        await sample.Keyboard.PressAsync("Control+Shift+End");
+        await sample.HoldAnswersAsync();
+        var stamp = await sample.NumberAsync("row-stamp");
+        await sample.Page.EvaluateAsync(
+            """
+            () => {
+                window.copied = [];
+                navigator.clipboard.writeText = text => {
+                    window.copied.push(text);
+                    return Promise.resolve();
+                };
+                document.querySelector('.mussel-gantt-table [data-toggle]').click();
+                document.querySelector('.mussel-gantt-sink').dispatchEvent(new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }));
+            }
+            """);
+        await sample.WaitForAnswerAsync("CopyCellsAsync");
+
+        await Expect(sample.Reason).ToHaveTextAsync("予定が変わりました。もう一度行ってください");
+        Assert.Equal(0, await sample.Page.EvaluateAsync<int>("() => window.copied.length"));
+        await sample.Page.WaitForFunctionAsync("stamp => Number(document.querySelector('.mussel-gantt').dataset.rowStamp) !== stamp", stamp);
+        await sample.CopyAsync();
+        await sample.Page.WaitForFunctionAsync("() => (window.copied.length === 1) && (window.copied[0].length > 0)");
+    }
+
+    private static ILocator Name(SamplePage sample, string id) => sample.Cell(id, "Name").Locator(".mussel-gantt-text");
+
     private async Task<SamplePage> OpenAsync(string path, string mode) =>
         opened = await app.OpenAsync(path, ForcedMode ?? mode).ConfigureAwait(true);
 }

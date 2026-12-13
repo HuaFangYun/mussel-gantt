@@ -142,7 +142,7 @@ public sealed class CellTests : BunitContext
         var gantt = Sample();
         var view = RenderView(gantt);
 
-        var result = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Name", [["C2", "x"], ["D", "2", "11/9/2026"], ["E", "3"]], 0, null));
+        var result = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Name", [["C2", "x"], ["D", "2", "11/9/2026"], ["E", "3"]], Stamp(view), 0, null));
         var undone = gantt.CanUndo;
         gantt.Undo();
 
@@ -159,7 +159,7 @@ public sealed class CellTests : BunitContext
         var gantt = Sample();
         var view = RenderView(gantt);
 
-        await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Name", [["C2", "x"], ["D", "2"], ["E", "3"]], 0, null));
+        await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Name", [["C2", "x"], ["D", "2"], ["E", "3"]], Stamp(view), 0, null));
 
         var added = gantt.Snapshot.Tasks.Skip(5).ToList();
         Assert.Equal("C2", gantt.Find("c")!.Name);
@@ -174,7 +174,7 @@ public sealed class CellTests : BunitContext
         var gantt = Sample();
         var view = RenderView(gantt);
 
-        var result = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Duration", [["2", "11/16/2026", "11/20/2026"]], 0, null));
+        var result = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Duration", [["2", "11/16/2026", "11/20/2026"]], Stamp(view), 0, null));
 
         Assert.True(result.Accepted);
         Assert.Equal((Nov(16), Nov(17)), DatesOf(gantt, "c"));
@@ -186,8 +186,8 @@ public sealed class CellTests : BunitContext
         var gantt = Sample();
         var view = RenderView(gantt);
 
-        var down = await view.InvokeAsync(() => view.Instance.FillCellsAsync(1, 4, "Name", "Name", null, 0, null));
-        var typed = await view.InvokeAsync(() => view.Instance.FillCellsAsync(1, 2, "Progress", "Progress", "60", 0, null));
+        var down = await view.InvokeAsync(() => view.Instance.FillCellsAsync(1, 4, "Name", "Name", null, Stamp(view), 0, null));
+        var typed = await view.InvokeAsync(() => view.Instance.FillCellsAsync(1, 2, "Progress", "Progress", "60", Stamp(view), 0, null));
 
         Assert.True(down.Accepted && typed.Accepted);
         Assert.Equal(["g", "a", "a", "a", "a"], gantt.Snapshot.Tasks.Select(static x => x.Name));
@@ -200,12 +200,46 @@ public sealed class CellTests : BunitContext
         var gantt = Sample();
         var view = RenderView(gantt);
 
-        var result = await view.InvokeAsync(() => view.Instance.ClearCellsAsync(2, 2, "Name", "Progress", 0, null));
+        var result = await view.InvokeAsync(() => view.Instance.ClearCellsAsync(2, 2, "Name", "Progress", Stamp(view), 0, null));
 
         var b = gantt.Find("b")!;
         Assert.True(result.Accepted);
         Assert.Equal((string.Empty, Nov(9), Nov(9)), (b.Name, DaysOf(gantt, b).Start, DaysOf(gantt, b).Finish));
         Assert.DoesNotContain(gantt.Snapshot.Dependencies, static x => x.SuccessorId == "b");
+    }
+
+    [Fact]
+    public async Task RangesSentBeforeTheRowsChangedAreRefusedAndWriteNoOtherTask()
+    {
+        const string changed = "The schedule has changed. Try again.";
+        var gantt = Sample();
+        var view = RenderView(gantt);
+        var stamp = Stamp(view);
+        await view.InvokeAsync(() => view.Instance.OnToggleAsync("g"));
+
+        var cleared = await view.InvokeAsync(() => view.Instance.ClearCellsAsync(1, 1, "Name", "Name", stamp, 0, null));
+        var pasted = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(1, "Name", [["x"], ["y"]], stamp, cleared.Rejections, null));
+        var filled = await view.InvokeAsync(() => view.Instance.FillCellsAsync(1, 2, "Name", "Name", "z", stamp, pasted.Rejections, null));
+
+        Assert.Equal((false, changed, false, changed, false, changed), (cleared.Accepted, cleared.Reason, pasted.Accepted, pasted.Reason, filled.Accepted, filled.Reason));
+        Assert.Equal(["g", "a", "b", "m", "c"], gantt.Snapshot.Tasks.Select(static x => x.Name));
+    }
+
+    [Fact]
+    public async Task ACopySentBeforeTheRowsChangedIsRefusedAndCopiesNoOtherTask()
+    {
+        var rejected = new List<GanttCommitRejectedEventArgs>();
+        var view = RenderView(Sample(), parameters => parameters.Add(static p => p.CommitRejected, rejected.Add));
+        var bridge = new GanttScriptBridge(view.Instance);
+        var stamp = Stamp(view);
+        await view.InvokeAsync(() => view.Instance.OnToggleAsync("g"));
+
+        var stale = await view.InvokeAsync(() => bridge.CopyCellsAsync(1, 1, "Name", "Name", stamp));
+        var current = await view.InvokeAsync(() => bridge.CopyCellsAsync(1, 1, "Name", "Name", Stamp(view)));
+
+        Assert.Null(stale);
+        Assert.Equal("c\r\n", current);
+        Assert.Equal([(GanttOperation.Cell, "The schedule has changed. Try again.")], rejected.Select(static x => (x.Operation, x.Reason.Message)));
     }
 
     [Fact]
@@ -229,7 +263,7 @@ public sealed class CellTests : BunitContext
 
         var group = await Commit(view, "g", "Duration", "3");
         var locked = await Commit(view, "c", "Name", "x", group.Rejections);
-        var range = await view.InvokeAsync(() => view.Instance.FillCellsAsync(0, 2, "Progress", "Progress", "70", locked.Rejections, null));
+        var range = await view.InvokeAsync(() => view.Instance.FillCellsAsync(0, 2, "Progress", "Progress", "70", Stamp(view), locked.Rejections, null));
 
         Assert.Equal((false, "This change is not allowed for the task."), (group.Accepted, group.Reason));
         Assert.False(locked.Accepted);

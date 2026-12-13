@@ -65,7 +65,7 @@ public sealed class CalendarColumnTests : BunitContext
         Assert.Null(gantt.Find("c")!.CalendarId);
         Assert.Equal((Nov(2), Nov(6)), DatesOf(gantt, "c"));
 
-        await view.InvokeAsync(() => view.Instance.ClearCellsAsync(1, 1, "Calendar", "IgnoreResourceCalendars", cleared.Rejections, null));
+        await view.InvokeAsync(() => view.Instance.ClearCellsAsync(1, 1, "Calendar", "IgnoreResourceCalendars", Stamp(view), cleared.Rejections, null));
 
         Assert.Equal((null, true), (gantt.Find("g1")!.CalendarId, gantt.Find("g1")!.IgnoreResourceCalendars));
     }

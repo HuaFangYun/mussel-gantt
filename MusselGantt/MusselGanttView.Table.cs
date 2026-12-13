@@ -238,16 +238,17 @@ public sealed partial class MusselGanttView
         var baseline = compared?.GetBaseline(task.Id);
         var variance = compared?.GetVariance(task.Id);
         var constraint = group ? null : task.Constraint;
+        var milestone = task.Kind == GanttTaskKind.Milestone;
         var startDay = Dates.StartDay(task);
         var finishDay = Dates.FinishDay(task);
         var deadlineDay = task.Deadline is { } due ? Dates.EndDay(due) : (DateOnly?)null;
-        var constraintDay = constraint is { } fixedDate ? Dates.ConstraintDay(fixedDate) : (DateOnly?)null;
-        var constraintEnd = (constraint is { } typed) && (ConstraintRules.EndOf(typed.Type) != GanttTaskEnd.Start);
+        var constraintDay = constraint is { } fixedDate ? Dates.ConstraintDay(fixedDate, milestone) : (DateOnly?)null;
+        var constraintEnd = constraint is { } typed ? ConstraintRules.AtFinish(typed.Type, milestone) : milestone;
         return new TableRowData(RowKind.Task, task, TextFormats.Number(snapshot, task.Id, Numbering), snapshot.LevelAt(row), group, task.Name)
         {
             Toggle = group && layout.CanToggle(row),
             Duration = DurationText(snapshot.DurationAt(row), snapshot.WorkAt(row).WorkingTime(task.Start, task.Finish)),
-            Start = DateTimeText(task.Start, false),
+            Start = DateTimeText(task.Start, milestone),
             Finish = DateTimeText(task.Finish, true),
             Predecessors = TextFormats.Predecessors(snapshot, task.Id, Numbering, language),
             Resources = TextFormats.Resources(snapshot, task, language),
@@ -257,7 +258,7 @@ public sealed partial class MusselGanttView
             Notes = FirstLine(task.Notes),
             NotesText = task.Notes ?? string.Empty,
             Slack = SlackText(task.Id),
-            BaselineStart = baseline is null ? string.Empty : DateTimeText(baseline.Start, false),
+            BaselineStart = baseline is null ? string.Empty : DateTimeText(baseline.Start, baseline.Kind == GanttTaskKind.Milestone),
             BaselineFinish = baseline is null ? string.Empty : DateTimeText(baseline.Finish, true),
             StartVariance = variance is { } start ? TextFormats.Variance(start.Start, language) : string.Empty,
             FinishVariance = variance is { } finish ? TextFormats.Variance(finish.Finish, language) : string.Empty,
@@ -274,11 +275,11 @@ public sealed partial class MusselGanttView
             Calendar = CalendarText(snapshot, task),
             IgnoreResourceCalendars = IgnoreText(snapshot, task),
             ModeText = Gantt.EffectiveOptions.ModeName(task.Mode, uiCulture),
-            StartEdit = EditDateTime(task.Start, false),
+            StartEdit = EditDateTime(task.Start, milestone),
             FinishEdit = EditDateTime(task.Finish, true),
             StartDay = startDay.DayNumber,
             FinishDay = finishDay.DayNumber,
-            StartClock = Hourly ? TextFormats.ClockText(task.Start, false) : null,
+            StartClock = Hourly ? TextFormats.ClockText(task.Start, milestone) : null,
             FinishClock = Hourly ? TextFormats.ClockText(task.Finish, true) : null,
             Position = snapshot.PositionAt(row),
             SetSize = snapshot.SiblingCountAt(row),
@@ -337,7 +338,7 @@ public sealed partial class MusselGanttView
     private string ViolationText(GanttViolation violation)
     {
         var options = Gantt.EffectiveOptions;
-        var required = violation.Required == DateTime.MaxValue ? string.Empty : DateTimeText(violation.Required, violation.End != GanttTaskEnd.Start);
+        var required = violation.Required == DateTime.MaxValue ? string.Empty : DateTimeText(violation.Required, (violation.End != GanttTaskEnd.Start) || (snapshot.Find(violation.TaskId)?.Kind == GanttTaskKind.Milestone));
         if (violation.Dependency is { } dependency)
         {
             return TextFormats.Fill(options.ViolationText(violation.End, uiCulture) ?? "{0} {1}", required, TextFormats.Dependency(snapshot, dependency, Numbering, language));

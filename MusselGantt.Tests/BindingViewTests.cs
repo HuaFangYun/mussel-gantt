@@ -58,7 +58,7 @@ public sealed class BindingViewTests : BunitContext
         var added = -1;
         var view = RenderView(gantt, parameters => parameters.Add(static p => p.Filling, e => added = e.AddedRowCount));
 
-        var result = await view.InvokeAsync(() => view.Instance.FillAsync(0, 0, "Start", "Start", 3, false, 0, null));
+        var result = await view.InvokeAsync(() => view.Instance.FillAsync(0, 0, "Start", "Start", 3, false, Stamp(view), 0, null));
 
         Assert.True(result.Accepted);
         Assert.Equal((0, 2), (added, gantt.Snapshot.Tasks.Length));

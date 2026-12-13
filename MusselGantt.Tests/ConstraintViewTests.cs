@@ -95,13 +95,13 @@ public sealed class ConstraintViewTests : BunitContext
         var gantt = Sample();
         var view = RenderView(gantt);
 
-        var pasted = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Constraint", [["MSO", "11/16/2026"]], 0, null));
+        var pasted = await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Constraint", [["MSO", "11/16/2026"]], Stamp(view), 0, null));
         Assert.True(pasted.Accepted);
         Assert.Equal(new GanttConstraint(GanttConstraintType.MustStartOn, S(Nov(16))), gantt.Find("c")!.Constraint);
         Assert.Equal((Nov(16), Nov(18)), DatesOf(gantt, "c"));
         Assert.Equal("Must Start On\t11/16/2026\r\n", view.Instance.CopyCells(4, 4, "Constraint", "ConstraintDate"));
 
-        var cleared = await view.InvokeAsync(() => view.Instance.ClearCellsAsync(4, 4, "Constraint", "ConstraintDate", pasted.Rejections, null));
+        var cleared = await view.InvokeAsync(() => view.Instance.ClearCellsAsync(4, 4, "Constraint", "ConstraintDate", Stamp(view), pasted.Rejections, null));
 
         Assert.True(cleared.Accepted);
         Assert.Null(gantt.Find("c")!.Constraint);
@@ -121,6 +121,29 @@ public sealed class ConstraintViewTests : BunitContext
         Assert.Equal((false, FixedByConstraint), (drag.Accepted, drag.Reason));
         Assert.True(finish.Accepted);
         Assert.Equal((Nov(9), Nov(12)), DatesOf(gantt, "s"));
+    }
+
+    [Fact]
+    public async Task AnEarlierStartHeldAtTheConstraintDateChangesNothing()
+    {
+        var gantt = Create([Task("s", Nov(9), Nov(11)) with { Constraint = new GanttConstraint(GanttConstraintType.StartNoEarlierThan, S(Nov(9))) }], []);
+        var version = gantt.Snapshot.Version;
+        var events = new List<string>();
+        gantt.Changed += (_, _) => events.Add("Changed");
+        var view = RenderView(gantt, parameters => parameters
+            .Add(static p => p.TaskChanging, _ => events.Add("TaskChanging"))
+            .Add(static p => p.TaskChanged, _ => events.Add("TaskChanged"))
+            .Add(static p => p.CellCommitting, _ => events.Add("CellCommitting"))
+            .Add(static p => p.CellCommitted, _ => events.Add("CellCommitted")));
+
+        var drag = await Move(view, "s", Nov(4), 0);
+        var cell = await Commit(view, "s", "Start", "11/4/2026", drag.Rejections);
+
+        Assert.Equal((true, version), (drag.Accepted, drag.Version));
+        Assert.Equal((true, version), (cell.Accepted, cell.Version));
+        Assert.Equal((Nov(9), Nov(11)), DatesOf(gantt, "s"));
+        Assert.Empty(events);
+        Assert.False(gantt.CanUndo);
     }
 
     [Fact]

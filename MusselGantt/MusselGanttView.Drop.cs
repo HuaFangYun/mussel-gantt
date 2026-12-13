@@ -224,7 +224,7 @@ public sealed partial class MusselGanttView
                 day = work.Add(day, 0);
             }
 
-            from = work.DayStart(day);
+            from = work.Place(day, milestone);
         }
 
         if (milestone)

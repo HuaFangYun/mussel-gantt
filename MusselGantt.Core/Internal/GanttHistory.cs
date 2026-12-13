@@ -182,7 +182,6 @@ internal sealed class GanttHistory
     private static void ApplyCalendars(SnapshotEditor editor, GanttSnapshot before, GanttSnapshot after)
     {
         var list = editor.Calendars.List.ToList();
-        list.RemoveAll(x => (before.FindCalendar(x.Id) is not null) && (after.FindCalendar(x.Id) is null));
         for (var i = 0; i < after.Calendars.Length; i++)
         {
             var calendar = after.Calendars[i];
@@ -203,6 +202,9 @@ internal sealed class GanttHistory
         }
 
         var projectId = String.Equals(before.Calendar.Id, after.Calendar.Id, StringComparison.Ordinal) ? editor.Calendars.ProjectId : after.Calendar.Id;
+        var removed = list.Where(x => (before.FindCalendar(x.Id) is not null) && (after.FindCalendar(x.Id) is null) && !String.Equals(x.Id, projectId, StringComparison.Ordinal)).Select(static x => x.Id).ToHashSet(StringComparer.Ordinal);
+        removed.ExceptWith([.. list.Where(x => !removed.Contains(x.Id)).Select(static x => x.BaseCalendarId).OfType<string>()]);
+        list.RemoveAll(x => removed.Contains(x.Id));
         editor.SetCalendars(list, projectId);
     }
 

@@ -543,7 +543,7 @@ public sealed partial class MusselGanttView
         var task = snapshot.Tasks[row];
         if (IsMark(snapshot, task, row))
         {
-            var center = Place.Point(task.Start);
+            var center = Place.Point(task);
             var half = Geometry.MarkHalf(RowHeight, barHeight);
             return right ? center + half : center - half;
         }
@@ -749,13 +749,14 @@ public sealed partial class MusselGanttView
         BarRowData data;
         if (IsMark(snapshot, task, row))
         {
-            var center = place.Point(task.Start);
+            var center = place.Point(task);
             var half = Geometry.MarkHalf(RowHeight, barHeight);
             var shape = task.Kind == GanttTaskKind.Milestone ? BarShape.Diamond : BarShape.Dot;
             data = new BarRowData(task.Id, shape, center - half, center + half, center - half)
             {
                 Filled = task.Progress >= 100,
-                LabelX = center + half + LabelGap
+                LabelX = center + half + LabelGap,
+                Times = (place.Hourly || (shape == BarShape.Diamond)) ? null : DayTimes(snapshot.WorkAt(row), task)
             };
         }
         else
@@ -776,7 +777,7 @@ public sealed partial class MusselGanttView
         {
             if (baseline.Kind == GanttTaskKind.Milestone)
             {
-                var center = place.Point(baseline.Start);
+                var center = place.Point(baseline.Start, true);
                 data = data with { BaseLeft = center - BaseMarkHalf, BaseRight = center + BaseMarkHalf, BaseMark = true };
             }
             else
@@ -794,7 +795,7 @@ public sealed partial class MusselGanttView
         {
             data = data with
             {
-                ConstraintX = ConstraintRules.EndOf(constraint.Type) == GanttTaskEnd.Start ? place.Start(constraint.Date) : place.End(constraint.Date),
+                ConstraintX = ConstraintRules.EndOf(constraint.Type) == GanttTaskEnd.Start ? place.Start(constraint.Date, task.Kind == GanttTaskKind.Milestone) : place.End(constraint.Date),
                 ConstraintSide = constraint.Type switch
                 {
                     GanttConstraintType.StartNoEarlierThan or GanttConstraintType.FinishNoEarlierThan => ConstraintSide.Lower,
@@ -814,8 +815,8 @@ public sealed partial class MusselGanttView
             Color = color,
             Label = label,
             Tooltip = TooltipText?.Invoke(task) ?? Tooltip(task, row, duration, resources, violations, status, slack, compared),
-            StartDay = place.StartValue(task.Start),
-            FinishDay = place.FinishValue(task.Start, task.Finish),
+            StartDay = place.StartValue(task),
+            FinishDay = place.FinishValue(task),
             Calendar = group ? null : CalendarKey(snapshot.WorkAt(row)),
             Permissions = PermissionsOf(task),
             Critical = critical?.Contains(task.Id) ?? false,
@@ -898,7 +899,7 @@ public sealed partial class MusselGanttView
     private string Tooltip(GanttTask task, int row, double duration, string resources, ImmutableArray<GanttViolation> violations, GanttScheduleStatus? status, double? slack, GanttBaselineComparison? compared)
     {
         var builder = new StringBuilder(task.Name);
-        builder.Append('\n').Append(DateTimeText(task.Start, false)).Append(" – ").Append(DateTimeText(task.Finish, true));
+        builder.Append('\n').Append(DateTimeText(task.Start, task.Kind == GanttTaskKind.Milestone)).Append(" – ").Append(DateTimeText(task.Finish, true));
         builder.Append('\n').Append(durationLabel).Append(": ").Append(DurationText(duration, snapshot.WorkAt(row).WorkingTime(task.Start, task.Finish)));
         builder.Append('\n').Append(progressLabel).Append(": ").Append(task.Progress.ToString(CultureInfo.InvariantCulture)).Append('%');
         if (resources.Length > 0)
@@ -928,7 +929,7 @@ public sealed partial class MusselGanttView
 
         if ((compared?.GetBaseline(task.Id) is { } baseline) && (compared.GetVariance(task.Id) is { } variance))
         {
-            builder.Append('\n').Append(TextFormats.Fill(baselineFormat, DateTimeText(baseline.Start, false), DateTimeText(baseline.Finish, true), TextFormats.Variance(variance.Finish, language)));
+            builder.Append('\n').Append(TextFormats.Fill(baselineFormat, DateTimeText(baseline.Start, baseline.Kind == GanttTaskKind.Milestone), DateTimeText(baseline.Finish, true), TextFormats.Variance(variance.Finish, language)));
         }
 
         if (task.Deadline is { } deadline)
@@ -938,7 +939,7 @@ public sealed partial class MusselGanttView
 
         if ((task.Constraint is { } constraint) && !snapshot.HasChildren(task.Id))
         {
-            builder.Append('\n').Append(Gantt.EffectiveOptions.ConstraintTypeName(constraint.Type, uiCulture)).Append(": ").Append(DateTimeText(constraint.Date, ConstraintRules.EndOf(constraint.Type) != GanttTaskEnd.Start));
+            builder.Append('\n').Append(Gantt.EffectiveOptions.ConstraintTypeName(constraint.Type, uiCulture)).Append(": ").Append(DateTimeText(constraint.Date, ConstraintRules.AtFinish(constraint.Type, task.Kind == GanttTaskKind.Milestone)));
         }
 
         return builder.ToString();

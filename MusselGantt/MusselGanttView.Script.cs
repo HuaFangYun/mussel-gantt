@@ -334,11 +334,12 @@ public sealed partial class MusselGanttView
         var options = Gantt.EffectiveOptions;
         sentState = CurrentState();
         sentCalendar = snapshot.Work;
+        sentTaskCalendarStamp = taskCalendarStamp;
         sentResources = snapshot.Resources;
         sentCalendars = snapshot.Calendars;
         sentTextsKey = TextsKey(options);
         sentCommands = ScriptCommands();
-        return new ScriptInitial(sentState, CalendarOf(snapshot.Work), ResourceNames(), CalendarNames(), TextsOf(options), sentCommands);
+        return new ScriptInitial(sentState, CalendarOf(snapshot.Work), TaskCalendars(), ResourceNames(), CalendarNames(), TextsOf(options), sentCommands);
     }
 
     private async Task SyncScriptAsync(IJSObjectReference current)

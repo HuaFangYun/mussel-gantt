@@ -689,7 +689,7 @@ export function dropRange(pair, hourly, value, amount, unit, calendarDays) {
         start = calendarDays ? value : calendar.snap(value, milestone ? 'point' : 'start');
     } else {
         day = calendarDays ? value : pair.day.add(value, 0);
-        start = dayEdge(calendar, day, false);
+        start = dayEdge(calendar, day, milestone);
     }
 
     if (milestone) {
@@ -1554,7 +1554,7 @@ class GanttView {
         this.origin = Number(root.dataset.origin);
         this.calendar = createCalendar(initial.calendar);
         this.timeCalendar = createTimeCalendar(initial.calendar);
-        this.taskCalendars = new Map();
+        this.setTaskCalendars(initial.taskCalendars);
         this.texts = initial.texts;
         this.state = initial.state;
         this.setCommands(initial.commands);
@@ -1994,6 +1994,7 @@ class GanttView {
         this.placeIndicators();
         this.refreshActive();
         this.applySelection();
+        this.setMovable(this.movable);
         this.drawOverlay();
         this.placeSink();
         this.request();
@@ -2577,7 +2578,7 @@ class GanttView {
         }
 
         const tasks = [...s.tasks].filter(x => !s.excluded.has(x));
-        return { tasks, links, active: s.active?.id ?? null, column: s.active?.col ?? null, rows: s.rows, from: s.from, to: s.to, excluded: [...s.excluded] };
+        return { tasks, links, active: s.active?.id ?? null, column: s.active?.col ?? null, rows: s.rows, from: s.from, to: s.to, stamp: this.data().rowStamp, excluded: [...s.excluded] };
     }
 
     setSelection(next) {
@@ -2909,7 +2910,7 @@ class GanttView {
 
     cellTitle(e) {
         const cell = e.target.closest?.('.mussel-gantt-cell');
-        if (!cell || cell.classList.contains('mussel-gantt-issue')) {
+        if (!cell || cell.classList.contains('mussel-gantt-issue') || cell.classList.contains('mussel-gantt-late')) {
             return;
         }
 
@@ -3318,7 +3319,7 @@ class GanttView {
     rangeText(start, finish, milestone, task, zone, alt, times = null) {
         if (this.state.hourly) {
             if (milestone || (start === finish)) {
-                return formatDateTime(start, false, this.texts);
+                return formatDateTime(start, milestone, this.texts);
             }
 
             const calendar = task ? this.timeCalendarOf(task) : this.timeCalendar;
@@ -3327,7 +3328,7 @@ class GanttView {
             return `${formatDateTime(start, false, this.texts)} – ${formatDateTime(finish, true, this.texts)}  ${formatDuration(value, unit, this.texts)}`;
         }
 
-        if (milestone || (start === finish)) {
+        if (milestone) {
             return this.dateText(start);
         }
 
@@ -3418,13 +3419,13 @@ class GanttView {
 
     dropTarget(drag, p) {
         const task = drag.task;
+        const d = this.data();
         const marks = drag.drops?.value?.marks;
         const kept = { row: task.row, lane: task.lane ?? 0 };
-        if (!marks || (drag.count > 1)) {
+        if (!marks || (drag.count > 1) || (d.rowStamp !== drag.press.rowStamp)) {
             return kept;
         }
 
-        const d = this.data();
         const row = this.rowAt(p.y);
         if ((row < 0) || (row >= marks.length) || (marks[row] !== '1')) {
             return kept;
@@ -4211,7 +4212,7 @@ class GanttView {
         entry.sticky = true;
         entry.space = true;
         entry.rendered = () => this.selectFilled(s, target);
-        this.commit(entry, () => this.dotnet.invokeMethodAsync('FillAsync', s.top, s.bottom, s.columns[s.left], s.columns[s.right], target.down ? target.bottom : target.top, !drag.touch && (e.ctrlKey || e.altKey), this.rejections, this.selectionPayload()));
+        this.commit(entry, () => this.dotnet.invokeMethodAsync('FillAsync', s.top, s.bottom, s.columns[s.left], s.columns[s.right], target.down ? target.bottom : target.top, !drag.touch && (e.ctrlKey || e.altKey), drag.press.rowStamp, this.rejections, this.selectionPayload()));
     }
 
     selectFilled(source, target) {
@@ -4521,7 +4522,7 @@ class GanttView {
         let start = range.start;
         let finish = range.finish;
         if (!hourly) {
-            start = Math.floor(range.start / DayMinutes);
+            start = range.milestone ? endDayOf(range.start) : Math.floor(range.start / DayMinutes);
             finish = range.milestone ? start : Math.max(start, endDayOf(range.finish));
         }
 
@@ -6311,7 +6312,7 @@ class GanttView {
         }
 
         const b = this.rangeBounds();
-        this.sendCells('FillCellsAsync', b.top, b.bottom, b.columns[b.left], b.columns[b.right], text);
+        this.sendCells('FillCellsAsync', b.top, b.bottom, b.columns[b.left], b.columns[b.right], text, this.data().rowStamp);
     }
 
     fillDown() {
@@ -6322,14 +6323,14 @@ class GanttView {
 
         const top = b.top === b.bottom ? b.top - 1 : b.top;
         if (top >= 0) {
-            this.sendCells('FillCellsAsync', top, b.bottom, b.columns[b.left], b.columns[b.right], null);
+            this.sendCells('FillCellsAsync', top, b.bottom, b.columns[b.left], b.columns[b.right], null, this.data().rowStamp);
         }
     }
 
     clearCells() {
         const b = this.rangeBounds();
         if (this.editable() && b) {
-            this.sendCells('ClearCellsAsync', b.top, b.bottom, b.columns[b.left], b.columns[b.right]);
+            this.sendCells('ClearCellsAsync', b.top, b.bottom, b.columns[b.left], b.columns[b.right], this.data().rowStamp);
         }
     }
 
@@ -6359,9 +6360,10 @@ class GanttView {
 
         e.preventDefault();
         const b = this.rangeBounds();
+        const stamp = this.data().rowStamp;
         const clear = () => {
             if (cut && this.editable()) {
-                this.sendCells('ClearCellsAsync', b.top, b.bottom, b.columns[b.left], b.columns[b.right]);
+                this.sendCells('ClearCellsAsync', b.top, b.bottom, b.columns[b.left], b.columns[b.right], stamp);
             }
         };
         const rendered = this.renderedRange(b);
@@ -6371,9 +6373,8 @@ class GanttView {
             return;
         }
 
-        this.dotnet.invokeMethodAsync('CopyCells', b.top, b.bottom, b.columns[b.left], b.columns[b.right])
-            .then(text => navigator.clipboard?.writeText(text))
-            .then(clear)
+        this.dotnet.invokeMethodAsync('CopyCellsAsync', b.top, b.bottom, b.columns[b.left], b.columns[b.right], stamp)
+            .then(text => (text === null) ? null : Promise.resolve(navigator.clipboard?.writeText(text)).then(clear))
             .catch(() => { });
     }
 
@@ -6403,7 +6404,7 @@ class GanttView {
         }
 
         const b = this.rangeBounds();
-        this.sendCells('PasteCellsAsync', b.top, b.columns[b.left], values);
+        this.sendCells('PasteCellsAsync', b.top, b.columns[b.left], values, this.data().rowStamp);
     }
 
     dropKind() {
@@ -7116,6 +7117,7 @@ class DragSource {
         const start = { x: event.clientX, y: event.clientY };
         let dragging = false;
         let armed = !touch;
+        this.armed = armed;
         const timer = touch
             ? setTimeout(() => {
                 armed = true;
@@ -7123,11 +7125,7 @@ class DragSource {
                 this.element.setAttribute('data-armed', '');
             }, LongPress)
             : 0;
-        const block = e => {
-            if (armed) {
-                e.preventDefault();
-            }
-        };
+        const block = e => e.preventDefault();
         const end = () => {
             clearTimeout(timer);
             this.armed = false;

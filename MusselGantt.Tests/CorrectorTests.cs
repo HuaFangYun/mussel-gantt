@@ -198,9 +198,9 @@ public sealed class CorrectorTests : BunitContext
 
         await Commit(view, "c", "Name", " Review ");
         var typed = gantt.Find("c")!.Name;
-        await view.InvokeAsync(() => view.Instance.FillCellsAsync(1, 2, "Progress", "Progress", "60", 0, null));
-        await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Name", [[" Pasted "]], 0, null));
-        await view.InvokeAsync(() => view.Instance.ClearCellsAsync(2, 2, "Name", "Name", 0, null));
+        await view.InvokeAsync(() => view.Instance.FillCellsAsync(1, 2, "Progress", "Progress", "60", Stamp(view), 0, null));
+        await view.InvokeAsync(() => view.Instance.PasteCellsAsync(4, "Name", [[" Pasted "]], Stamp(view), 0, null));
+        await view.InvokeAsync(() => view.Instance.ClearCellsAsync(2, 2, "Name", "Name", Stamp(view), 0, null));
 
         Assert.Equal([(GanttOperation.Cell, "c"), (GanttOperation.Cell, "a"), (GanttOperation.Cell, "b"), (GanttOperation.Cell, "c")], calls);
         Assert.Equal(("Review", "Pasted", string.Empty), (typed, gantt.Find("c")!.Name, gantt.Find("b")!.Name));

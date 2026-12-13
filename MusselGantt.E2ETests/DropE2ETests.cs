@@ -239,6 +239,63 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
     }
 
     [Fact]
+    public async Task ATouchPressBlocksTheContextMenuEvenBeforeTheLongPressArmsTheSource()
+    {
+        var sample = await OpenAsync(string.Empty, "server", true);
+        var source = Source(sample, "要件の聞き取り");
+
+        var blocked = await source.EvaluateAsync<bool[]>(
+            """
+            async (e) => {
+                const box = e.getBoundingClientRect();
+                const at = { bubbles: true, cancelable: true, clientX: box.left + (box.width / 2), clientY: box.top + (box.height / 2) };
+                const touch = { ...at, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, buttons: 1 };
+                const menu = () => !e.dispatchEvent(new MouseEvent('contextmenu', at));
+                e.dispatchEvent(new PointerEvent('pointerdown', touch));
+                const early = [e.hasAttribute('data-armed'), menu()];
+                await new Promise((resolve) => setTimeout(resolve, 600));
+                const late = [e.hasAttribute('data-armed'), menu()];
+                e.dispatchEvent(new PointerEvent('pointerup', { ...touch, buttons: 0 }));
+                return [...early, ...late, menu()];
+            }
+            """);
+
+        bool[] expected = [false, true, true, true, false];
+        Assert.Equal(expected, blocked);
+    }
+
+    [Fact]
+    public async Task APenLiftsATaskAtOnceAndKeepsItsTouchMovesFromScrollingWhilePressed()
+    {
+        var sample = await OpenAsync(string.Empty, "server", true);
+        var source = Source(sample, "要件の聞き取り");
+        var box = await SamplePage.RectAsync(source);
+        var x = await TimelineXAsync(sample);
+        var person = await SamplePage.RectAsync(Person(sample, "suzuki"));
+        var session = await sample.Page.Context.NewCDPSessionAsync(sample.Page);
+        const string scrolls = "e => e.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true }))";
+
+        await PenAsync(session, "mousePressed", X(box), Y(box), 1);
+        Assert.False(await source.EvaluateAsync<bool>(scrolls));
+        await PenAsync(session, "mouseReleased", X(box), Y(box), 0);
+        Assert.True(await source.EvaluateAsync<bool>(scrolls));
+
+        await PenAsync(session, "mousePressed", X(box), Y(box), 1);
+        for (var i = 1; i <= 10; i++)
+        {
+            await PenAsync(session, "mouseMoved", X(box) + ((x - X(box)) * i / 10), Y(box) + ((Y(person) - Y(box)) * i / 10), 1);
+        }
+
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+        var version = await sample.VersionAsync();
+        await PenAsync(session, "mouseReleased", x, Y(person), 0);
+        await sample.WaitForSettledAsync(version);
+
+        await Expect(sample.Page.Locator(".mussel-gantt-table .mussel-gantt-row[data-resource='suzuki']").Filter(new() { HasText = "要件の聞き取り" })).ToHaveCountAsync(1);
+        await Expect(source).ToHaveCountAsync(0);
+    }
+
+    [Fact]
     public async Task TheTimelineScrollsForATaskOnlyAfterItHasBeenAwayFromTheEdges()
     {
         var sample = await OpenAsync(string.Empty, "server");
@@ -311,6 +368,9 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
                 };
             }
             """).ConfigureAwait(true);
+
+    private static async Task PenAsync(ICDPSession session, string type, double x, double y, int buttons) =>
+        await session.SendAsync("Input.dispatchMouseEvent", new Dictionary<string, object> { ["type"] = type, ["x"] = x, ["y"] = y, ["button"] = "left", ["buttons"] = buttons, ["clickCount"] = 1, ["pointerType"] = "pen" }).ConfigureAwait(true);
 
     private static float X(double[] shape) => (float)(shape[0] + (shape[2] / 2));
 

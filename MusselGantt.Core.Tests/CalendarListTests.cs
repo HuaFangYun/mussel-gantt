@@ -118,6 +118,38 @@ public sealed class CalendarListTests
     }
 
     [Fact]
+    public void ASkippedRemovalOfTheProjectCalendarOfAnOlderVersionKeepsItThereWithTheOtherChanges()
+    {
+        var gantt = new Gantt();
+        gantt.SetCalendars([Company, SevenDays], "seven");
+        gantt.ClearHistory();
+        gantt.SetCalendars([Company, SevenDays], "company");
+        var changed = Company with { Days = [] };
+
+        gantt.SetCalendars([changed, Late], "company", new GanttWriteOptions { History = GanttHistoryMode.Skip });
+        gantt.Undo();
+
+        Assert.Equal([changed, SevenDays, Late], gantt.Snapshot.Calendars);
+        Assert.Equal("seven", gantt.Snapshot.Calendar.Id);
+    }
+
+    [Fact]
+    public void ASkippedRemovalOfABaseCalendarOfAnOlderVersionKeepsItThereWithTheOtherChanges()
+    {
+        var gantt = new Gantt();
+        gantt.SetCalendars([GanttCalendar.Default, Company, Weekend], GanttCalendar.Default.Id);
+        gantt.ClearHistory();
+        gantt.SetCalendars([GanttCalendar.Default, Company], GanttCalendar.Default.Id);
+
+        gantt.SetCalendars([GanttCalendar.Default, Late], GanttCalendar.Default.Id, new GanttWriteOptions { History = GanttHistoryMode.Skip });
+        gantt.Undo();
+
+        Assert.Equal([GanttCalendar.Default, Company, Weekend, Late], gantt.Snapshot.Calendars);
+        gantt.Redo();
+        Assert.Equal([GanttCalendar.Default, Late], gantt.Snapshot.Calendars);
+    }
+
+    [Fact]
     public void ATaskCountsTheTimeItsCalendarSharesWithAnyOfItsResources()
     {
         var gantt = new Gantt();

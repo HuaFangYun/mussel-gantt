@@ -228,6 +228,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `IsModified`, `MarkSaved()` | Whether the contents changed since `MarkSaved` |
 
 Every writing method takes an optional `GanttWriteOptions`: `Tag` (any object, given back in `Changed`) and `History` (`GanttHistoryMode`: `Record`, `Skip` or `Merge`). `BeginUpdate` takes it too, and the outermost scope decides.  
+A write that leaves the Gantt as it was (a start held at its constraint date, for example) is no change: there is no `Changed` and no step in the history.  
 A write that breaks the model (a duplicate ID, a missing parent or end, a cycle, a milestone with children, a finish before the start, a dependency between a task and its ancestor or descendant, an FF or SF dependency to a group, a lag outside −9,999 to 9,999 days (the same length in hours and minutes), a time outside `DateTime`, a new or changed constraint or calendar on a group, units or maximum units below 0, a resource assigned twice, a missing parent or a cycle of resources) throws `GanttException` and leaves the snapshot as it was. So does a write that moves the fixed end of a task with `MustStartOn` or `MustFinishOn`, or the start of a task that starts as soon as possible with a dependency or a lower constraint to follow.  
 
 `GanttChangedEventArgs`:  

@@ -605,7 +605,7 @@ internal sealed class RowLayout
         {
             if (!hourly)
             {
-                return (Dates.Day(task.Start).DayNumber, Dates.FinishDay(task.Start, task.Finish).DayNumber + 1L);
+                return (Dates.StartDay(task).DayNumber, Dates.FinishDay(task).DayNumber + 1L);
             }
 
             var start = 2 * TimePlace.Minutes(task.Start);

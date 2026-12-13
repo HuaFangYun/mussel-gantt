@@ -167,7 +167,7 @@ public sealed class BaselineViewTests : BunitContext
         Assert.Equal(GanttChangeParts.Deadline, events.Single().GetTaskChanges("a"));
         Assert.Equal("\r\n11/4/2026\r\n", view.Instance.CopyCells(0, 1, "Deadline", "Deadline"));
 
-        await view.InvokeAsync(() => view.Instance.ClearCellsAsync(0, 4, "Deadline", "Deadline", cleared.Rejections, null));
+        await view.InvokeAsync(() => view.Instance.ClearCellsAsync(0, 4, "Deadline", "Deadline", Stamp(view), cleared.Rejections, null));
 
         Assert.Equal([null, null, F(Nov(6)), null, null, F(Nov(20))], gantt.Snapshot.Tasks.Select(static x => x.Deadline));
     }

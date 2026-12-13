@@ -1009,7 +1009,7 @@ internal sealed class SnapshotEditor
         return index >= 0 ? index : throw new GanttException($"The task '{beforeId}' is not a sibling of the new task.");
     }
 
-    private bool IsDescendant(string id, string ancestorId)
+    public bool IsDescendant(string id, string ancestorId)
     {
         var current = tasks.GetValueOrDefault(id)?.ParentId;
         var steps = 0;

@@ -96,24 +96,24 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
         ScriptJson.ToElement(await Run(() => view.CommitCellAsync(taskId, columnId, text, startVersion, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 
     [JSInvokable]
-    public async Task<JsonElement> PasteCellsAsync(int row, string columnId, string[][] values, int rejectionsSeen, JsonElement? selection) =>
-        ScriptJson.ToElement(await Run(() => view.PasteCellsAsync(row, columnId, values, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+    public async Task<JsonElement> PasteCellsAsync(int row, string columnId, string[][] values, int rowStamp, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.PasteCellsAsync(row, columnId, values, rowStamp, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 
     [JSInvokable]
-    public async Task<JsonElement> FillCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, string? text, int rejectionsSeen, JsonElement? selection) =>
-        ScriptJson.ToElement(await Run(() => view.FillCellsAsync(fromRow, toRow, fromColumn, toColumn, text, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+    public async Task<JsonElement> FillCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, string? text, int rowStamp, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.FillCellsAsync(fromRow, toRow, fromColumn, toColumn, text, rowStamp, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 
     [JSInvokable]
-    public async Task<JsonElement> FillAsync(int fromRow, int toRow, string fromColumn, string toColumn, int targetRow, bool toggled, int rejectionsSeen, JsonElement? selection) =>
-        ScriptJson.ToElement(await Run(() => view.FillAsync(fromRow, toRow, fromColumn, toColumn, targetRow, toggled, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+    public async Task<JsonElement> FillAsync(int fromRow, int toRow, string fromColumn, string toColumn, int targetRow, bool toggled, int rowStamp, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.FillAsync(fromRow, toRow, fromColumn, toColumn, targetRow, toggled, rowStamp, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 
     [JSInvokable]
-    public async Task<JsonElement> ClearCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, int rejectionsSeen, JsonElement? selection) =>
-        ScriptJson.ToElement(await Run(() => view.ClearCellsAsync(fromRow, toRow, fromColumn, toColumn, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
+    public async Task<JsonElement> ClearCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, int rowStamp, int rejectionsSeen, JsonElement? selection) =>
+        ScriptJson.ToElement(await Run(() => view.ClearCellsAsync(fromRow, toRow, fromColumn, toColumn, rowStamp, rejectionsSeen, view.SelectionOf(selection))).ConfigureAwait(true));
 
     [JSInvokable]
-    public string CopyCells(int fromRow, int toRow, string fromColumn, string toColumn) =>
-        view.IsDisposed ? string.Empty : view.CopyCells(fromRow, toRow, fromColumn, toColumn);
+    public Task<string?> CopyCellsAsync(int fromRow, int toRow, string fromColumn, string toColumn, int rowStamp) =>
+        Run(() => view.CopyCellsFromScriptAsync(fromRow, toRow, fromColumn, toColumn, rowStamp));
 
     [JSInvokable]
     public JsonElement Unconnectable(string fixedId, bool fixedIsPredecessor, string? predecessorId, string? successorId) =>
@@ -144,7 +144,7 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
 
     [JSInvokable]
     public Task ExecuteCommandAsync(string name, string? argument, JsonElement? selection) =>
-        view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.ExecuteFromScriptAsync(name, view.SelectionOf(selection), argument));
+        view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.StaleRange(selection) ? view.CommandRowsChangedAsync() : view.ExecuteFromScriptAsync(name, view.SelectionOf(selection), argument));
 
     [JSInvokable]
     public async Task<JsonElement> MenuAsync(string kind, string? columnId, JsonElement? selection) =>
@@ -152,7 +152,7 @@ internal sealed class GanttScriptBridge(MusselGanttView view)
 
     [JSInvokable]
     public Task MenuItemAsync(string name, string? argument, JsonElement? selection) =>
-        view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.OnMenuItemAsync(name, argument, view.SelectionOf(selection)));
+        view.IsDisposed ? Task.CompletedTask : view.ReportAsync(view.StaleRange(selection) ? view.CommandRowsChangedAsync() : view.OnMenuItemAsync(name, argument, view.SelectionOf(selection)));
 
     [JSInvokable]
     public Task PointerAsync(bool doubleClick, int kind, string? taskId, string? predecessorId, string? successorId, long? day, bool shift, bool ctrl, bool alt, bool meta) =>

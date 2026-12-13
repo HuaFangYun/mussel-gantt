@@ -93,11 +93,10 @@ public sealed partial class MusselGanttView
             }
         }
 
-        if (element.TryGetProperty("from", out var fromValue) && element.TryGetProperty("to", out var toValue) &&
-            fromValue.TryGetInt32(out var from) && toValue.TryGetInt32(out var to) && (from >= 0) && (to >= 0))
+        if ((RangeOf(element) is { } range) && SameRows(element))
         {
             var current = Gantt.Snapshot;
-            for (var row = Math.Min(from, to); row <= Math.Min(Math.Max(from, to), layout.Count - 1); row++)
+            for (var row = Math.Min(range.From, range.To); row <= Math.Min(Math.Max(range.From, range.To), layout.Count - 1); row++)
             {
                 if (layout[row] >= 0)
                 {
@@ -138,6 +137,9 @@ public sealed partial class MusselGanttView
             WholeRows = element.TryGetProperty("rows", out var rows) && (rows.ValueKind == JsonValueKind.True)
         };
     }
+
+    internal bool StaleRange(JsonElement? json) =>
+        (json is { ValueKind: JsonValueKind.Object } element) && (RangeOf(element) is not null) && !SameRows(element);
 
     internal async Task ReportAsync(Task task)
     {
@@ -214,6 +216,15 @@ public sealed partial class MusselGanttView
 
     private static GanttReason? Canceled(bool cancel, string? reason) =>
         !cancel ? null : String.IsNullOrEmpty(reason) ? Reason(GanttReasonKind.Canceled) : new GanttReason(GanttReasonKind.App, reason);
+
+    private static (int From, int To)? RangeOf(JsonElement element) =>
+        element.TryGetProperty("from", out var fromValue) && element.TryGetProperty("to", out var toValue) &&
+        fromValue.TryGetInt32(out var from) && toValue.TryGetInt32(out var to) && (from >= 0) && (to >= 0)
+            ? (from, to)
+            : null;
+
+    private bool SameRows(JsonElement element) =>
+        !element.TryGetProperty("stamp", out var stamp) || !stamp.TryGetInt32(out var value) || (value == rowStamp);
 
     private async Task<GateTurn?> EnterGateAsync()
     {

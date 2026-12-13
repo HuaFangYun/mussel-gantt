@@ -352,6 +352,7 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         if (scan)
         {
             var removed = ids.Where(x => !present.Contains(x.Key)).Select(static x => x.Value).ToList();
+            TakeReplacements(editor, current, removed, changed);
             if (removed.Count > 0)
             {
                 editor.DeleteResources(removed);
@@ -480,6 +481,32 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
 
         dirty.Add(item);
         hub.Sync();
+    }
+
+    private void TakeReplacements(SnapshotEditor editor, IEnumerable<TItem> current, List<string> removed, List<TItem> changed)
+    {
+        if (removed.Count == 0)
+        {
+            return;
+        }
+
+        var gone = new HashSet<string>(removed, StringComparer.Ordinal);
+        foreach (var item in current)
+        {
+            if (!ids.ContainsKey(item) && (id!.Read(item) is { } resourceId) && gone.Remove(resourceId))
+            {
+                Untrack(resourceId);
+                Track(item, resourceId);
+                if (editor.FindResource(resourceId) is { } resource)
+                {
+                    remembered.AddOrUpdate(resource, item);
+                }
+
+                changed.Add(item);
+            }
+        }
+
+        removed.RemoveAll(x => !gone.Contains(x));
     }
 
     private void Track(TItem item, string resourceId)

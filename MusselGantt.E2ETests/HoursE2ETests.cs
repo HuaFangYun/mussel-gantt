@@ -103,7 +103,46 @@ public sealed class HoursE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await ExpectTagAsync(sample, "night", "0.5日");
     }
 
-    private static async Task ExpectTagAsync(SamplePage sample, string id, string duration)
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task AtTheDayPrecisionTheDragTagOfABarWithinOneDayShowsItsDayAsStartAndFinishWithItsTime(string mode)
+    {
+        var sample = await OpenAsync(mode, "hours?precision=day&unit=hours");
+        await Expect(sample.Cell("move", "Duration")).ToHaveTextAsync("3時間");
+        await ExpectTagAsync(sample, "move", "3時間", true);
+
+        await sample.Page.EvaluateAsync("() => Blazor.navigateTo('/hours?precision=day')");
+
+        await Expect(sample.Cell("move", "Duration")).ToHaveTextAsync("0.38日");
+        await ExpectTagAsync(sample, "move", "0.38日", true);
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task RightAfterLoadingTheDragTagCountsTheBarOnItsOwnCalendar(string mode)
+    {
+        var sample = opened = await app.OpenBlankAsync();
+        await sample.Page.AddInitScriptAsync(
+            """
+            const parse = JSON.parse;
+            JSON.parse = function (text, reviver) {
+                const value = parse.call(this, text, reviver);
+                const calendars = (Array.isArray(value) && (value.length === 1)) ? value[0] : null;
+                if (calendars && (typeof calendars === 'object') && (Object.keys(calendars).length > 0) && Object.values(calendars).every(x => Array.isArray(x?.weekTimes))) {
+                    return [{}];
+                }
+
+                return value;
+            };
+            """);
+        await sample.Page.GotoAsync($"{app.BaseAddress}render-mode/{ForcedMode ?? mode}?redirect={Uri.EscapeDataString("/hours?precision=day&unit=hours")}");
+        await sample.WaitForGanttAsync();
+
+        await Expect(sample.Cell("night", "Duration")).ToHaveTextAsync("4時間");
+        await ExpectTagAsync(sample, "night", "4時間");
+    }
+
+    private static async Task ExpectTagAsync(SamplePage sample, string id, string duration, bool oneDay = false)
     {
         var width = await sample.NumberAsync("day-width").ConfigureAwait(true);
         var shape = await sample.ShapeAsync(id).ConfigureAwait(true);
@@ -112,7 +151,7 @@ public sealed class HoursE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Mouse.MoveAsync(x, y).ConfigureAwait(true);
         await sample.Mouse.DownAsync().ConfigureAwait(true);
         await sample.Mouse.MoveAsync(x + (float)width, y, new() { Steps = 10 }).ConfigureAwait(true);
-        await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveTextAsync(new Regex($"\\s{Regex.Escape(duration)}$")).ConfigureAwait(true);
+        await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveTextAsync(new Regex(oneDay ? $"^(\\S+) – \\1  {Regex.Escape(duration)}$" : $"^\\S+ – \\S+  {Regex.Escape(duration)}$")).ConfigureAwait(true);
         await sample.Keyboard.PressAsync("Escape").ConfigureAwait(true);
         await sample.Mouse.UpAsync().ConfigureAwait(true);
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0).ConfigureAwait(true);

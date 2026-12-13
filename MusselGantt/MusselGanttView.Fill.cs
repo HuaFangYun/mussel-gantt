@@ -16,8 +16,13 @@ public sealed partial class MusselGanttView
     [Parameter]
     public EventCallback<GanttFillingEventArgs> Filling { get; set; }
 
-    internal Task<ScriptCommitResult> FillAsync(int fromRow, int toRow, string fromColumn, string toColumn, int targetRow, bool toggled, int rejectionsSeen, GanttSelection? selection)
+    internal Task<ScriptCommitResult> FillAsync(int fromRow, int toRow, string fromColumn, string toColumn, int targetRow, bool toggled, int stamp, int rejectionsSeen, GanttSelection? selection)
     {
+        if (stamp != rowStamp)
+        {
+            return RowsChangedAsync(GanttOperation.Fill, rejectionsSeen);
+        }
+
         var top = Math.Min(fromRow, toRow);
         var bottom = Math.Max(fromRow, toRow);
         var down = targetRow > bottom;
@@ -125,7 +130,7 @@ public sealed partial class MusselGanttView
                         GanttColumnKind.Start => Dates.StartDay(task),
                         GanttColumnKind.Finish => Dates.FinishDay(task),
                         GanttColumnKind.Deadline => task.Deadline is { } deadline ? Dates.EndDay(deadline) : null,
-                        _ => !current.HasChildren(task.Id) && (task.Constraint is { } constraint) ? Dates.ConstraintDay(constraint) : null
+                        _ => !current.HasChildren(task.Id) && (task.Constraint is { } constraint) ? Dates.ConstraintDay(constraint, task.Kind == GanttTaskKind.Milestone) : null
                     };
                     if (source is not { } date)
                     {
@@ -149,10 +154,10 @@ public sealed partial class MusselGanttView
 
                 var clocks = tasks.ConvertAll(task => column.Kind switch
                 {
-                    GanttColumnKind.Start => TextFormats.ClockText(task.Start, false),
+                    GanttColumnKind.Start => TextFormats.ClockText(task.Start, task.Kind == GanttTaskKind.Milestone),
                     GanttColumnKind.Finish => TextFormats.ClockText(task.Finish, true),
                     GanttColumnKind.Deadline => TextFormats.ClockText(task.Deadline!.Value, true),
-                    _ => TextFormats.ClockText(task.Constraint!.Value.Date, ConstraintRules.EndOf(task.Constraint.Value.Type) != GanttTaskEnd.Start)
+                    _ => TextFormats.ClockText(task.Constraint!.Value.Date, ConstraintRules.AtFinish(task.Constraint.Value.Type, task.Kind == GanttTaskKind.Milestone))
                 });
                 return position => days(position) is { } day ? EditDate(day) + " " + clocks[FillSeries.Mod(position, clocks.Count)] : null;
             }
@@ -228,7 +233,7 @@ public sealed partial class MusselGanttView
     {
         GanttColumnKind.Name => task.Name,
         GanttColumnKind.Duration => DurationText(current.GetDuration(task.Id), current.GetWorkingTime(task.Id)),
-        GanttColumnKind.Start => EditDateTime(task.Start, false),
+        GanttColumnKind.Start => EditDateTime(task.Start, task.Kind == GanttTaskKind.Milestone),
         GanttColumnKind.Finish => EditDateTime(task.Finish, true),
         GanttColumnKind.Predecessors => TextFormats.Predecessors(current, task.Id, Numbering, language),
         GanttColumnKind.Resources => TextFormats.Resources(current, task, language),
@@ -237,7 +242,7 @@ public sealed partial class MusselGanttView
         GanttColumnKind.Notes => task.Notes ?? string.Empty,
         GanttColumnKind.Deadline => task.Deadline is { } deadline ? EditDateTime(deadline, true) : string.Empty,
         GanttColumnKind.Constraint => (task.Constraint is { } constraint) && !current.HasChildren(task.Id) ? Gantt.EffectiveOptions.ConstraintTypeName(constraint.Type, uiCulture) : string.Empty,
-        GanttColumnKind.ConstraintDate => (task.Constraint is { } dated) && !current.HasChildren(task.Id) ? EditDateTime(dated.Date, ConstraintRules.EndOf(dated.Type) != GanttTaskEnd.Start) : string.Empty,
+        GanttColumnKind.ConstraintDate => (task.Constraint is { } dated) && !current.HasChildren(task.Id) ? EditDateTime(dated.Date, ConstraintRules.AtFinish(dated.Type, task.Kind == GanttTaskKind.Milestone)) : string.Empty,
         GanttColumnKind.Calendar => CalendarText(current, task),
         GanttColumnKind.IgnoreResourceCalendars => IgnoreText(current, task),
         _ => null

@@ -166,8 +166,8 @@ public sealed class DropTests : BunitContext
 
         Assert.Equal((S(Nov(12)), F(Nov(12)), GanttTaskKind.Task), (none.Start, none.Finish, none.Kind));
         Assert.Equal((S(Nov(12)), F(Nov(12)), GanttTaskKind.Task), (negative.Start, negative.Finish, negative.Kind));
-        Assert.Equal((S(Nov(16)), S(Nov(16)), GanttTaskKind.Milestone), (zero.Start, zero.Finish, zero.Kind));
-        Assert.Equal((S(Nov(12)), S(Nov(12)), GanttTaskKind.Milestone), (rounded.Start, rounded.Finish, rounded.Kind));
+        Assert.Equal((F(Nov(16)), F(Nov(16)), GanttTaskKind.Milestone), (zero.Start, zero.Finish, zero.Kind));
+        Assert.Equal((F(Nov(12)), F(Nov(12)), GanttTaskKind.Milestone), (rounded.Start, rounded.Finish, rounded.Kind));
     }
 
     [Fact]
@@ -370,8 +370,6 @@ public sealed class DropTests : BunitContext
 
     private static string Assigned(Gantt gantt, string id) =>
         String.Join(",", gantt.Find(id)!.Assignments.Select(static x => String.Create(CultureInfo.InvariantCulture, $"{x.ResourceId}:{x.Units}")));
-
-    private static int Stamp(IRenderedComponent<MusselGanttView> view) => Number(view.Find(".mussel-gantt").GetAttribute("data-row-stamp"));
 
     private static int LastRow(IRenderedComponent<MusselGanttView> view) => Number(view.Find(".mussel-gantt").GetAttribute("data-rows")) - 1;
 

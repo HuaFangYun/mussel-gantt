@@ -2,6 +2,8 @@ namespace MusselGantt;
 
 using System.Text.Json;
 
+using MusselGantt.Internal;
+
 using static MusselGantt.ViewTestData;
 
 public sealed class CommandTests : BunitContext
@@ -293,6 +295,29 @@ public sealed class CommandTests : BunitContext
 
         Assert.Equal(["a", "m", "c"], selection.TaskIds);
         Assert.Equal(["g", "b"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public async Task CommandsOnRowsChosenBeforeTheRowsChangedAreRefusedAndChangeNoOtherTask()
+    {
+        var gantt = Sample();
+        var rejected = new List<GanttCommitRejectedEventArgs>();
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.CommitRejected, rejected.Add));
+        var bridge = new GanttScriptBridge(view.Instance);
+        using var stale = JsonDocument.Parse($$"""{"tasks":[],"links":[],"from":1,"to":2,"rows":true,"stamp":{{Stamp(view)}},"excluded":[]}""");
+        await view.InvokeAsync(() => view.Instance.OnToggleAsync("g"));
+
+        var selection = view.Instance.SelectionOf(stale.RootElement)!;
+        await view.InvokeAsync(() => bridge.ExecuteCommandAsync(GanttCommands.Delete, null, stale.RootElement));
+        await view.InvokeAsync(() => bridge.MenuItemAsync(GanttCommands.Delete, null, stale.RootElement));
+
+        Assert.Empty(selection.TaskIds);
+        Assert.Equal(["g", "a", "b", "m", "c"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal([(GanttOperation.Command, GanttReasonKind.Changed), (GanttOperation.Command, GanttReasonKind.Changed)], rejected.Select(static x => (x.Operation, x.Reason.Kind)));
+        Assert.Equal("The schedule has changed. Try again.", rejected[0].Reason.Message);
+        using var current = JsonDocument.Parse($$"""{"tasks":[],"links":[],"from":1,"to":2,"rows":true,"stamp":{{Stamp(view)}},"excluded":[]}""");
+        await view.InvokeAsync(() => bridge.ExecuteCommandAsync(GanttCommands.Delete, null, current.RootElement));
+        Assert.Equal(["g", "a", "b", "m"], gantt.Snapshot.Tasks.Select(static x => x.Id));
     }
 
     [Fact]

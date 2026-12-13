@@ -376,12 +376,12 @@ public sealed partial class MusselGanttView
     private (GanttReason? Refusal, ImmutableArray<GanttAssignment>? Assignments) Reassignment(string id, int fromRow, int toRow, int stamp)
     {
         var current = Gantt.Snapshot;
-        if (!ByResource || (fromRow < 0) || (toRow < 0) || (fromRow == toRow))
+        if ((fromRow < 0) || (toRow < 0) || (fromRow == toRow))
         {
             return (null, null);
         }
 
-        if ((stamp != rowStamp) || (fromRow >= layout.Count) || (toRow >= layout.Count) || (current.Find(id) is not { } task) || !Holds(fromRow, current.RowOf(id)))
+        if (!ByResource || (stamp != rowStamp) || (fromRow >= layout.Count) || (toRow >= layout.Count) || (current.Find(id) is not { } task) || !Holds(fromRow, current.RowOf(id)))
         {
             return (Reason(GanttReasonKind.Changed), null);
         }

@@ -265,6 +265,22 @@ public sealed class FillTests : BunitContext
     }
 
     [Fact]
+    public async Task AFillSentBeforeTheRowsChangedIsRefusedAndWritesNothing()
+    {
+        var gantt = Sample();
+        GanttCommitRejectedEventArgs? rejected = null;
+        var view = RenderView(gantt, parameters => parameters.Add(static p => p.CommitRejected, e => rejected = e));
+        var stamp = Stamp(view);
+        await view.InvokeAsync(() => view.Instance.OnToggleAsync("g"));
+
+        var result = await view.InvokeAsync(() => view.Instance.FillAsync(1, 1, "Name", "Name", 2, false, stamp, 0, null));
+
+        Assert.Equal((false, "The schedule has changed. Try again."), (result.Accepted, result.Reason));
+        Assert.Equal(GanttOperation.Fill, rejected!.Operation);
+        Assert.Equal(["g", "a", "b", "m", "c"], gantt.Snapshot.Tasks.Select(static x => x.Name));
+    }
+
+    [Fact]
     public async Task TheCellEventsAndTheCorrectorAreToldTheOperation()
     {
         var gantt = Steps();
@@ -330,7 +346,7 @@ public sealed class FillTests : BunitContext
         parameters.Add(static p => p.Columns, [.. GanttColumn.Defaults.Select(static x => x with { Visible = true })]);
 
     private static Task<ScriptCommitResult> Fill(IRenderedComponent<MusselGanttView> view, int fromRow, int toRow, string column, int targetRow, bool toggled = false, string? toColumn = null) =>
-        view.InvokeAsync(() => view.Instance.FillAsync(fromRow, toRow, column, toColumn ?? column, targetRow, toggled, 0, null));
+        view.InvokeAsync(() => view.Instance.FillAsync(fromRow, toRow, column, toColumn ?? column, targetRow, toggled, Stamp(view), 0, null));
 
     private IRenderedComponent<MusselGanttView> RenderView(Gantt gantt, Action<ComponentParameterCollectionBuilder<MusselGanttView>>? configure = null) =>
         Render<MusselGanttView>(parameters =>
