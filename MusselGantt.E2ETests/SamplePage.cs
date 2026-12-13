@@ -112,6 +112,19 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
         await WaitForWindowAsync().ConfigureAwait(false);
     }
 
+    public async Task<double[]> NearAnEdgeAsync(string id, bool right)
+    {
+        await RevealAsync(id).ConfigureAwait(false);
+        var shape = await ShapeAsync(id).ConfigureAwait(false);
+        var scroll = await ScrollAsync().ConfigureAwait(false);
+        var scroller = await RectAsync(Scroller).ConfigureAwait(false);
+        var table = await Table.EvaluateAsync<double>("e => e.offsetWidth").ConfigureAwait(false);
+        var edge = right ? scroller[0] + scroll[2] - 15 : scroller[0] + table + 15;
+        await ScrollToAsync(scroll[0] + (shape[0] + (shape[2] / 2)) - edge, scroll[1]).ConfigureAwait(false);
+        await WaitForWindowAsync().ConfigureAwait(false);
+        return await ShapeAsync(id).ConfigureAwait(false);
+    }
+
     public async Task DragAsync(double fromX, double fromY, double toX, double toY, int steps = 10)
     {
         await Mouse.MoveAsync((float)fromX, (float)fromY).ConfigureAwait(false);

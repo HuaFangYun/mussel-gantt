@@ -322,6 +322,76 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await Expect(Source(sample, "性能の調整")).ToHaveCountAsync(1);
     }
 
+    [Fact]
+    public async Task ATaskTakenOverTheTableAndBackScrollsTheTimelineOnlyOnceItMovesTowardTheEdge()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        var page = sample.Page;
+        var scroll = await sample.ScrollAsync();
+        await sample.ScrollToAsync(scroll[0] + 300, scroll[1]);
+        await sample.WaitForWindowAsync();
+        var person = await SamplePage.RectAsync(Person(sample, "aoki"));
+        var x = await TimelineXAsync(sample);
+        var left = await page.EvaluateAsync<float>("() => document.querySelector('.mussel-gantt-splitter').getBoundingClientRect().right");
+
+        await LiftAsync(sample, Source(sample, "性能の調整"), x, Y(person));
+        await page.Mouse.MoveAsync(left - 60, Y(person), new() { Steps = 4 });
+        var before = (await sample.ScrollAsync())[0];
+        Assert.True(before > 100);
+        await page.Mouse.MoveAsync(left + 20, Y(person));
+        await page.WaitForTimeoutAsync(300);
+        Assert.Equal(before, (await sample.ScrollAsync())[0]);
+        await Expect(page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+
+        await page.Mouse.MoveAsync(left + 14, Y(person));
+        await page.WaitForFunctionAsync("(left) => document.querySelector('.mussel-gantt-scroller').scrollLeft < left", before);
+        await page.Keyboard.PressAsync("Escape");
+        await page.Mouse.UpAsync();
+        await Expect(page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task ATouchedTaskNearAnEdgeScrollsTheTimelineOnlyOnceTheFingerMovesTowardTheEdge()
+    {
+        var sample = await OpenAsync(string.Empty, "server", true);
+        var page = sample.Page;
+        var source = Source(sample, "性能の調整");
+        var box = await SamplePage.RectAsync(source);
+        var person = await SamplePage.RectAsync(Person(sample, "aoki"));
+        var right = await page.EvaluateAsync<double>("() => { const s = document.querySelector('.mussel-gantt-scroller'); return s.getBoundingClientRect().left + s.clientWidth; }");
+        var above = (await SamplePage.RectAsync(sample.Root))[1] - 10;
+        (double X, double Y) from = (X(box), Y(box));
+        (double X, double Y) near = (right - 20, Y(person));
+        var before = (await sample.ScrollAsync())[0];
+
+        await sample.TouchAsync("touchStart", from);
+        await Expect(source).ToHaveAttributeAsync("data-armed", string.Empty);
+        await SlideAsync(sample, from, (from.X, above));
+        await SlideAsync(sample, (from.X, above), (near.X, above));
+        await SlideAsync(sample, (near.X, above), near);
+        await page.WaitForTimeoutAsync(300);
+        Assert.Equal(before, (await sample.ScrollAsync())[0]);
+        await Expect(page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+
+        await sample.TouchAsync("touchMove", (near.X + 6, near.Y));
+        await page.WaitForTimeoutAsync(300);
+        Assert.Equal(before, (await sample.ScrollAsync())[0]);
+
+        await sample.TouchAsync("touchMove", (near.X + 12, near.Y));
+        await page.WaitForFunctionAsync("(left) => document.querySelector('.mussel-gantt-scroller').scrollLeft > left", before);
+        await sample.TouchAsync("touchCancel");
+        await Expect(page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
+    }
+
+    private static async Task SlideAsync(SamplePage sample, (double X, double Y) from, (double X, double Y) to)
+    {
+        for (var i = 1; i <= 10; i++)
+        {
+            await sample.TouchAsync("touchMove", (from.X + ((to.X - from.X) * i / 10), from.Y + ((to.Y - from.Y) * i / 10))).ConfigureAwait(true);
+            await sample.Page.WaitForTimeoutAsync(16).ConfigureAwait(true);
+        }
+    }
+
     private static ILocator Source(SamplePage sample, string name) =>
         sample.Page.Locator(".mussel-gantt-drag-source").Filter(new() { HasText = name });
 

@@ -213,6 +213,41 @@ public sealed class ReorderE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         Assert.Equal(Array.IndexOf(ids, "p0g0t6") + 1, Array.IndexOf(ids, "p0g0t1"));
     }
 
+    [Fact]
+    public async Task ARowPressedNearTheTopEdgeScrollsTheRowsOnlyAfterItHasBeenAwayFromTheEdge()
+    {
+        var sample = await OpenAsync("large", "server", false);
+        var height = await sample.NumberAsync("row-height");
+        var scroll = await sample.ScrollAsync();
+        await sample.ScrollToAsync(scroll[0], 20 * height);
+        await sample.WaitForWindowAsync();
+        var id = await sample.Page.EvaluateAsync<string>(
+            """
+            (height) => {
+                const top = document.querySelector('.mussel-gantt-scroller').getBoundingClientRect().top + (2 * height);
+                return [...document.querySelectorAll('.mussel-gantt-table .mussel-gantt-row[data-id]')]
+                    .filter((row) => row.getBoundingClientRect().top >= top - 1)
+                    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0].dataset.id;
+            }
+            """,
+            height);
+        await sample.Cell(id, "Number").ClickAsync();
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-movable"));
+        var from = await SamplePage.RectAsync(sample.Cell(id, "Number"));
+        var before = (await sample.ScrollAsync())[1];
+
+        await sample.Mouse.MoveAsync(X(from), Y(from));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync(X(from), Y(from) + (float)(4 * height), new() { Steps = 20 });
+        await sample.Page.WaitForTimeoutAsync(300);
+        Assert.Equal(before, (await sample.ScrollAsync())[1]);
+
+        await sample.Mouse.MoveAsync(X(from), Y(from), new() { Steps = 4 });
+        await sample.Page.WaitForFunctionAsync("top => document.querySelector('.mussel-gantt-scroller').scrollTop < top", before);
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Mouse.UpAsync();
+    }
+
     private static Task<string[]> IdsAsync(SamplePage sample) => sample.Rows.EvaluateAllAsync<string[]>("rows => rows.map(r => r.dataset.id)");
 
     private static float X(double[] shape) => (float)(shape[0] + (shape[2] / 2));

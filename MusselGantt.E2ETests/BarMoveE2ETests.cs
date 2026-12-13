@@ -123,6 +123,63 @@ public sealed class BarMoveE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         Assert.Equal(prepare, await sample.DayAsync("prepare", "start"));
     }
 
+    [Fact]
+    public async Task ABarDraggedFromInsideTheTimelineToTheRightEdgeScrollsIt()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        await sample.RevealAsync("fix");
+        var shape = await sample.ShapeAsync("fix");
+        var scroller = await SamplePage.RectAsync(sample.Scroller);
+        var scroll = await sample.ScrollAsync();
+
+        await sample.Mouse.MoveAsync(X(shape), Y(shape));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync((float)(scroller[0] + scroll[2] - 10), Y(shape), new() { Steps = 4 });
+
+        await sample.Page.WaitForFunctionAsync("(left) => document.querySelector('.mussel-gantt-scroller').scrollLeft > left", scroll[0]);
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Mouse.UpAsync();
+    }
+
+    [Theory]
+    [InlineData(10)]
+    [InlineData(20)]
+    public async Task ABarPressedNearTheLeftEdgeAndDraggedRightKeepsTheTimelineStill(int steps)
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        var shape = await sample.NearAnEdgeAsync("fix", false);
+        var start = await sample.DayAsync("fix", "start");
+        var width = await sample.NumberAsync("day-width");
+        var before = (await sample.ScrollAsync())[0];
+        var version = await sample.VersionAsync();
+
+        await sample.Mouse.MoveAsync(X(shape), Y(shape));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync(X(shape) + (float)(4 * width), Y(shape), new() { Steps = steps });
+        await sample.Page.WaitForTimeoutAsync(300);
+        Assert.Equal(before, (await sample.ScrollAsync())[0]);
+        await sample.Mouse.UpAsync();
+        await sample.WaitForSettledAsync(version);
+
+        Assert.Equal(NextWorkingDay(start + 4), await sample.DayAsync("fix", "start"));
+    }
+
+    [Fact]
+    public async Task ABarPressedNearTheRightEdgeScrollsTheTimelineOnceItMovesTowardTheEdge()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        var shape = await sample.NearAnEdgeAsync("fix", true);
+        var before = (await sample.ScrollAsync())[0];
+
+        await sample.Mouse.MoveAsync(X(shape), Y(shape));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync(X(shape) + 6, Y(shape));
+
+        await sample.Page.WaitForFunctionAsync("(left) => document.querySelector('.mussel-gantt-scroller').scrollLeft > left", before);
+        await sample.Keyboard.PressAsync("Escape");
+        await sample.Mouse.UpAsync();
+    }
+
     private static async Task<long> SelectAsync(SamplePage sample, string first, string second)
     {
         var a = await sample.ShapeAsync(first).ConfigureAwait(true);

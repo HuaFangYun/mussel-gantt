@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
     band, hiddenRows, shiftRange, clampShift, revealShift, visibleRange, covers, windowFor, anchoredTop,
     weekday, createCalendar, moveDates, moveTo, startDates, finishDates, progressAt, donePosition, formatDate, fill,
-    keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll,
+    keyName, commandKey, pathPoints, polylineDistance, linkType, typeEnds, connectReason, nextMenuIndex, edgeScroll, aimAxis,
     reorderBoundary, reorderLevel, fillTarget, runAt, workingSteps, shiftDates, indicatorSide,
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
     canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newTimes,
@@ -259,6 +259,31 @@ test('the edges scroll faster the deeper the pointer goes', () => {
     assert.equal(edgeScroll(120, 100, 900), -8);
     assert.equal(edgeScroll(90, 100, 900), -16);
     assert.equal(edgeScroll(880, 100, 900), 8);
+});
+
+test('an edge scrolls only after the pointer has been away from it or moves toward it', () => {
+    const away = { ready: false, from: null };
+    assert.equal(aimAxis(away, -8, 120, 4), 0);
+    assert.equal(aimAxis(away, -4, 130, 4), 0);
+    assert.equal(aimAxis(away, 0, 150, 4), 0);
+    assert.equal(aimAxis(away, -8, 120, 4), -8);
+
+    const toward = { ready: false, from: null };
+    assert.equal(aimAxis(toward, 8, 880, 4), 0);
+    assert.equal(aimAxis(toward, 9, 883, 4), 0);
+    assert.equal(aimAxis(toward, 10, 884, 4), 10);
+    assert.equal(aimAxis(toward, 6, 872, 4), 6);
+});
+
+test('the edge aim starts over where the drag does not scroll', () => {
+    const aim = { ready: false, from: null };
+    assert.equal(aimAxis(aim, 0, 500, 8), 0);
+    assert.equal(aimAxis(aim, null, 50, 8), 0);
+    assert.equal(aimAxis(aim, -16, 90, 8), 0);
+    assert.equal(aimAxis(aim, null, 50, 8), 0);
+    assert.equal(aimAxis(aim, -16, 95, 8), 0);
+    assert.equal(aimAxis(aim, -16, 88, 8), 0);
+    assert.equal(aimAxis(aim, -16, 87, 8), -16);
 });
 
 test('the drop line snaps to the nearest row boundary between the first and the last shown boundary', () => {

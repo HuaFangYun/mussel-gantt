@@ -1,5 +1,7 @@
 namespace MusselGantt.E2ETests;
 
+using System.Text.RegularExpressions;
+
 using static Microsoft.Playwright.Assertions;
 
 public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, IAsyncDisposable
@@ -51,6 +53,28 @@ public sealed class TouchE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.WaitForSettledAsync(version);
 
         Assert.Equal(NextWorkingDay(start + 7), await sample.DayAsync("data", "start"));
+    }
+
+    [Fact]
+    public async Task ALongPressedBarNearTheRightEdgeScrollsTheTimelineOnlyOnceTheFingerMovesTowardTheEdge()
+    {
+        var sample = await OpenAsync("server");
+        var shape = await sample.NearAnEdgeAsync("fix", true);
+        var (x, y) = (shape[0] + (shape[2] / 2), shape[1] + (shape[3] / 2));
+        var before = (await sample.ScrollAsync())[0];
+
+        await sample.TouchAsync("touchStart", (x, y));
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-armed"));
+        await sample.TouchAsync("touchMove", (x - 12, y));
+        await sample.TouchAsync("touchMove", (x + 6, y));
+        await sample.Page.WaitForTimeoutAsync(300);
+        Assert.Equal(before, (await sample.ScrollAsync())[0]);
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
+
+        await sample.TouchAsync("touchMove", (x + 9, y));
+        await sample.Page.WaitForFunctionAsync("(left) => document.querySelector('.mussel-gantt-scroller').scrollLeft > left", before);
+        await sample.TouchAsync("touchCancel");
+        await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
     }
 
     [Theory]

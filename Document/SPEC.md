@@ -413,7 +413,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 ### Dragging rows
 
 - Dragging the number of a selected row moves all the selected rows (with whole rows selected). Rows apart from each other go together in their order, and a group moves once with its descendants. Over such a number the pointer shows the move shape. Pressing the number of a row that is not selected selects as before, and a selected one released without dragging works as a click. The rows stay selected after the move
-- With the mouse and the pen, the drag starts after moving 4 px. On touch, it starts after a long press of 400 ms on a selected row, and moving 8 px before that scrolls. Within 40 px of the top or bottom edge, the rows scroll. Esc cancels
+- With the mouse and the pen, the drag starts after moving 4 px. On touch, it starts after a long press of 400 ms on a selected row, and moving 8 px before that scrolls. Within 40 px of the top or bottom edge, the rows scroll, on the same conditions as when dragging bars. Esc cancels
 - A line between rows shows the drop. The rows go after the row above the line, under the same parent, or become the first children when that row is an expanded group. The left end of the line is at the indentation of the level they go to, and a label shows the count for 2 or more rows. Rows with different parents all become siblings there, in their order. There is no drop onto a row to make children (indent does that)
 - Where the rows cannot go (inside a moved group, where a task linked to a moved task would become its ancestor or a cycle would form, inside a group whose "other fields" are turned off), the reason shows beside the pointer while dragging, and releasing there does nothing. Releasing where nothing changes does nothing either
 - On release, the move goes to C# once, and is written as one change and one undo step, with the `TaskReordering` and `TaskReordered` events (Commit and validation)
@@ -532,7 +532,7 @@ Cell editing works as in MusselSheet. The states (ready, input, edit), keys, IME
 
 ### Fill handle
 
-- While cells are selected and nothing is being edited, a small square shows at the bottom right of the selection (as in MusselSheet). Dragging it up or down shows the frame of the cells to fill, and the release fills them. It moves only up and down, so a fill never crosses columns of different kinds. Dropping inside the selection does nothing, Esc cancels, and the table scrolls near its top and bottom edges (40 px). Added in 1.4.0
+- While cells are selected and nothing is being edited, a small square shows at the bottom right of the selection (as in MusselSheet). Dragging it up or down shows the frame of the cells to fill, and the release fills them. It moves only up and down, so a fill never crosses columns of different kinds. Dropping inside the selection does nothing, Esc cancels, and the table scrolls near its top and bottom edges (40 px) on the same conditions as when dragging bars. Added in 1.4.0
 - Ctrl or Alt at the release swaps copying and the series, in the columns that have a series. With touch the handle has a larger target and can be dragged at once, and there is no swap
 - Only the rows shown are filled. Cells that cannot be typed into (the dates and progress of groups, for example) are skipped, and values that cannot be read are skipped and counted, as with a paste. In a row, the start, the finish and the duration are applied in that order
 - Dragging below the last row adds tasks. While dragging, the extra rows show as empty rows in the frame, and the release adds that many tasks at the end, under the parent of the last row, and fills them (`Step 3` → `Step 4` …). At most 1,000 rows are added at once. A read-only view and a Gantt bound to a read-only list of tasks stop at the last row
@@ -776,7 +776,7 @@ Dragging a bar changes its dates and progress, and dragging a selected bar moves
 - Every moved bar in the drawn rows fades, and a shadow of its new shape shows. The shadows stay until the rendering of the answer to the commit arrives. Pushed successors and group roll-ups are drawn with the answer to the commit
 - A label above the grabbed bar shows the new start, finish and duration in the unit of the duration column (the % for progress), after the count when several tasks move. Dates are in the same format as in the table, written by JS with the formats and the calendar it received from the view
 - The time range does not change during a drag (Timeline)
-- Within 40 px of the left or right edge of the timeline, the time scrolls. On touch, only after the finger has moved
+- Within 40 px of the left or right edge of the timeline, the time scrolls once the pointer has been farther from that edge, or has moved 4 px (8 px on touch) toward it since it came near it (since the press for a drag that starts near it). The top and bottom edges count apart from the left and right ones, and the count starts over where the drag does not scroll, so a drag that starts near an edge and moves away does not scroll. On touch, only after the finger has moved
 
 ### Commit
 
@@ -940,7 +940,7 @@ Wrapping HTML of the app, such as a row of a list of work not yet planned, in `M
 
 ### Preview and commit
 
-- Over a place that takes it, the copy cursor shows, with a shadow of the new task (a bar, or a diamond for a milestone, with the name and color) and the label of its start, finish and duration as when dragging bars. Within 40 px of the edges of the timeline, the time and the rows scroll, but only after the pointer has been inside the timeline away from the edges since it entered the view
+- Over a place that takes it, the copy cursor shows, with a shadow of the new task (a bar, or a diamond for a milestone, with the name and color) and the label of its start, finish and duration as when dragging bars. Within 40 px of the edges of the timeline, the time and the rows scroll on the same conditions as when dragging bars, counted again each time the pointer comes into the timeline, so passing an edge on the way in does not scroll
 - On release, the item, the place and the version of the rows go to C# once. The view commits the cell being edited first and takes the focus. C# places the task again with the same rules, and refuses the drop as changed when the rows have changed since the drag started
 - The task is added with the same commit as a task drawn on the empty row: the corrector, the change preview, `TaskAdding` and `TaskAdded`, and one undo step (Commit and validation). The operation is `Drop`, and the value of the drag source goes to the corrector and to both events, for the app to fill the new task and to remove the item from its list
 - The shadow stays until the answer, and the name cell of the added task gets selected. On rejection, the reason shows at the point of the release

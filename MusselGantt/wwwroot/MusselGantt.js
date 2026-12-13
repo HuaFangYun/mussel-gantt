@@ -1227,6 +1227,34 @@ export function edgeScroll(position, low, high) {
     return 0;
 }
 
+export function aimAxis(aim, step, position, threshold) {
+    if (!step) {
+        aim.ready = step === 0;
+        aim.from = null;
+        return 0;
+    }
+
+    if (!aim.ready) {
+        if (aim.from === null) {
+            aim.from = position;
+        }
+
+        aim.ready = (step < 0 ? aim.from - position : position - aim.from) >= threshold;
+    }
+
+    return aim.ready ? step : 0;
+}
+
+function edgeAims() {
+    return { x: { ready: false, from: null }, y: { ready: false, from: null } };
+}
+
+function aimEdges(aims, x, y, area, horizontal, vertical, threshold) {
+    const dx = aimAxis(aims.x, horizontal ? edgeScroll(x, area.left, area.right) : null, x, threshold);
+    const dy = aimAxis(aims.y, vertical ? edgeScroll(y, area.top, area.bottom) : null, y, threshold);
+    return (dx === 0) && (dy === 0) ? null : { dx, dy };
+}
+
 function normalizeFamily(name) {
     return name.trim().replace(/^['"]|['"]$/g, '').toLowerCase();
 }
@@ -4307,24 +4335,28 @@ class GanttView {
     }
 
     edge(e, vertical, horizontal = true) {
-        const touch = this.press?.touch;
-        if (touch && !this.press?.moved) {
+        const press = this.press;
+        if (press?.touch && !press.moved) {
             return;
         }
 
-        const rect = this.scroller.getBoundingClientRect();
-        const left = rect.left + this.tableWidth();
-        const right = rect.left + this.scroller.clientWidth;
-        const top = rect.top + (this.data().rowHeight * 2);
-        const bottom = rect.top + this.scroller.clientHeight;
-        const dx = horizontal ? edgeScroll(e.clientX, left, right) : 0;
-        const dy = vertical ? edgeScroll(e.clientY, top, bottom) : 0;
-        if ((dx === 0) && (dy === 0)) {
+        const drag = this.drag;
+        const area = this.timelineArea();
+        const threshold = press?.touch ? TouchSlop : DragThreshold;
+        if (!drag.aims) {
+            drag.aims = edgeAims();
+            if (press) {
+                aimEdges(drag.aims, press.client.x, press.client.y, area, horizontal, vertical, threshold);
+            }
+        }
+
+        const step = aimEdges(drag.aims, e.clientX, e.clientY, area, horizontal, vertical, threshold);
+        if (!step) {
             this.stopEdge();
             return;
         }
 
-        this.edgeStep = { dx, dy };
+        this.edgeStep = step;
         if (!this.edgeFrame) {
             const tick = () => {
                 if (!this.drag || !this.edgeStep) {
@@ -4357,7 +4389,7 @@ class GanttView {
     enterExternal(carry) {
         this.setHovered(null);
         this.setCursor('');
-        this.external = { carry, x: 0, y: 0, alt: false, ready: false, target: null, shadow: null, line: null, tag: null, rows: null, step: null, frame: 0 };
+        this.external = { carry, x: 0, y: 0, alt: false, aims: edgeAims(), target: null, shadow: null, line: null, tag: null, rows: null, step: null, frame: 0 };
         this.root.classList.add('mussel-gantt-receiving');
     }
 
@@ -4367,12 +4399,7 @@ class GanttView {
         ex.y = y;
         ex.alt = alt;
         this.updateExternal();
-        if (!ex.ready) {
-            const area = this.timelineArea();
-            ex.ready = (x >= area.left) && (x < area.right) && (y >= area.top) && (y < area.bottom) && !this.externalStep(ex);
-        }
-
-        ex.step = ex.ready ? this.externalStep(ex) : null;
+        ex.step = this.externalStep(ex);
         if (!ex.step) {
             cancelAnimationFrame(ex.frame);
             ex.frame = 0;
@@ -4407,13 +4434,8 @@ class GanttView {
 
     externalStep(ex) {
         const area = this.timelineArea();
-        if ((ex.x < area.left) || (ex.x >= area.right) || (ex.y < area.head) || (ex.y >= area.bottom)) {
-            return null;
-        }
-
-        const dx = edgeScroll(ex.x, area.left, area.right);
-        const dy = edgeScroll(ex.y, area.top, area.bottom);
-        return (dx === 0) && (dy === 0) ? null : { dx, dy };
+        const inside = (ex.x >= area.left) && (ex.x < area.right) && (ex.y >= area.head) && (ex.y < area.bottom);
+        return aimEdges(ex.aims, ex.x, ex.y, area, inside, inside, ex.carry.touch ? TouchSlop : DragThreshold);
     }
 
     externalRows(ex, stamp) {
@@ -7178,7 +7200,7 @@ class DragSource {
                 }
 
                 dragging = true;
-                this.lift();
+                this.lift(touch);
             }
 
             this.move(e.clientX, e.clientY, e.altKey);
@@ -7218,7 +7240,7 @@ class DragSource {
         }
     }
 
-    lift() {
+    lift(touch) {
         const data = this.element.dataset;
         const duration = data.musselDuration === undefined ? null : Number(data.musselDuration);
         const unit = data.musselUnit === undefined ? null : Number(data.musselUnit);
@@ -7226,6 +7248,7 @@ class DragSource {
         this.carry = {
             source: this,
             view: null,
+            touch,
             value: data.musselValue ?? null,
             name,
             color: data.musselColor ?? null,
