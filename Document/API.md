@@ -349,7 +349,7 @@ All are records, changed with `with`.
 
 `ExportSvgAsync` and `ExportImageAsync` return a `GanttExportResult`: `Content` (a `Stream` at its start that the app disposes, or `null` when nothing was exported) and `Error` (a `GanttReason` of the kind `TooLarge`). A gantt without tasks returns neither.  
 Until JS is attached to the view, and after the view is disposed, both throw `InvalidOperationException`. An export still running when the view is disposed returns a result without `Content` and `Error`.  
-Every row that the expansion and the filter show is exported, without the empty row. The resource view exports its rows, with the load cells. Tooltips, classes, styles, the selection and the off-screen indicators are not exported; colors, lines and text formats are written as attributes, so the SVG looks the same without the CSS.  
+Every row that the expansion and the filter show is exported, without the empty row. The resource view exports its rows, with the load cells. Tooltips, classes, styles, the selection and the off-screen indicators are not exported; colors, lines and text formats are written as attributes, so the SVG looks the same without the CSS and in apps such as Word.  
 
 | `GanttSvgExportOptions` | Default | Description |
 |---|---|---|
@@ -358,7 +358,7 @@ Every row that the expansion and the filter show is exported, without the empty 
 | `Background` | `Theme` | `GanttExportBackground`: `Theme` (the background color) or `Transparent` |
 | `EmbedFonts` | `false` | Embeds the fonts the page loaded with `@font-face` and the gantt uses |
 
-`GanttImageExportOptions` has the same members except `EmbedFonts` (fonts are always embedded), and also `Format` (`GanttImageFormat`: `Png` or `Jpeg`, `Png` by default), `Scale` (`1`) and `Quality` (`0.92`, JPEG only). JPEG always uses the `Theme` background.  
+`GanttImageExportOptions` has the same members except `EmbedFonts` (fonts are always embedded), and also `Format` (`GanttImageFormat`: `Png` or `Jpeg`, `Png` by default), `Scale` (`1`) and `Quality` (`0.92`, JPEG only). A `Scale` that is not a finite number above 0 counts as `1`, and a `Quality` that is not a number from 0 to 1 counts as `0.92`. JPEG always uses the `Theme` background.  
 
 ## 🌐 Languages
 

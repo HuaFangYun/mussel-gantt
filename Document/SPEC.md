@@ -1373,12 +1373,12 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - When the picture would be wider than 1,000,000 px, or would draw more than 100,000 time cells (header cells, the load cells drawn on each resource row and the days on which the calendar of a row differs from the project calendar), nothing is drawn and the reason (`TooLarge`) is returned. PNG and JPEG export check it too
 - The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines, the stripes and the delay marks of late tasks, the progress line, the baseline while it is shown, and deadlines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines, tooltips and off-screen indicators are left out
 - The background is the background color by default, and can be transparent. Colors follow the current light or dark mode
-- The colors, strokes and text formats that CSS variables and classes decide are written to the attributes as computed values, so the SVG looks the same without CSS
+- The colors, strokes and text formats that CSS variables and classes decide are written to the attributes as computed values, so the SVG looks the same without CSS and in apps such as Word. Colors are written in hex with their alpha as the opacity, text is placed on the alphabetic baseline, the stripes of late tasks and the dashed slack lines are drawn as lines clipped to their shapes, and circles are split into progress and delay with rectangular clips
 - Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs
 
 ### PNG and JPEG export
 
-- `ExportImageAsync` of the view takes the format (PNG or JPEG), the scale (default 1) and the background, draws the exported SVG on a canvas of the browser, and returns the image. Fonts are always embedded
+- `ExportImageAsync` of the view takes the format (PNG or JPEG), the scale (default 1) and the background, draws the exported SVG on a canvas of the browser, and returns the image. Fonts are always embedded. A scale that is not a finite number above 0 counts as 1, and a quality that is not from 0 to 1 counts as 0.92
 - JPEG cannot be transparent, so the background is filled with the background color. The quality can be chosen (default 0.92)
 - When the image would be larger than the canvas limits of the browser, nothing is exported and the reason (`TooLarge`) is returned
 - The results of export go from JS to C# as streams, and to the app as streams

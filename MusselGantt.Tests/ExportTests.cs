@@ -75,6 +75,31 @@ public sealed class ExportTests : BunitContext
         Assert.Null(result.Error);
     }
 
+    [Theory]
+    [InlineData(Double.NaN, Double.NaN, 1, 0.92)]
+    [InlineData(Double.PositiveInfinity, Double.NegativeInfinity, 1, 0.92)]
+    [InlineData(0, -0.1, 1, 0.92)]
+    [InlineData(-2, 1.5, 1, 0.92)]
+    [InlineData(0.5, 0, 0.5, 0)]
+    [InlineData(4, 1, 4, 1)]
+    public async Task AScaleOrAQualityOutOfItsRangeCountsAsItsDefault(double scale, double quality, double sentScale, double sentQuality)
+    {
+        var controller = module.SetupModule("attach", static _ => true);
+        var export = controller.Setup<string>("exportGantt", static _ => true);
+        var view = RenderView(Sample());
+        Task<GanttExportResult>? pending = null;
+
+        await view.InvokeAsync(() =>
+        {
+            pending = view.Instance.ExportImageAsync(new GanttImageExportOptions { Scale = scale, Quality = quality });
+        });
+
+        var options = (JsonElement)controller.Invocations["exportGantt"][0].Arguments[0]!;
+        Assert.Equal((sentScale, sentQuality), (options.GetProperty("scale").GetDouble(), options.GetProperty("quality").GetDouble()));
+        await view.InvokeAsync(() => export.SetResult(EmptyExport));
+        await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task SvgOptionsReachTheScript()
     {

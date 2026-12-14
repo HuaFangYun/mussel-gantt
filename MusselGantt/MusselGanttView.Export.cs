@@ -70,8 +70,8 @@ public sealed partial class MusselGanttView
                 Format = jpeg ? "jpeg" : "png",
                 Background = jpeg || (options.Background == GanttExportBackground.Theme),
                 Fonts = true,
-                Scale = options.Scale,
-                Quality = options.Quality
+                Scale = Double.IsFinite(options.Scale) && (options.Scale > 0) ? options.Scale : GanttImageExportOptions.DefaultScale,
+                Quality = (options.Quality >= 0) && (options.Quality <= 1) ? options.Quality : GanttImageExportOptions.DefaultQuality
             },
             cancellationToken);
     }

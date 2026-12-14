@@ -12,7 +12,7 @@ const ReasonDuration = 3000;
 const PreviewGap = 12;
 const NoBreakSpace = String.fromCharCode(0xA0);
 const ExportProperties = [
-    ['fill', true, 'rgb(0, 0, 0)'],
+    ['fill', true, '#000000'],
     ['fill-opacity', true, '1'],
     ['fill-rule', true, 'nonzero'],
     ['stroke', true, 'none'],
@@ -29,7 +29,6 @@ const ExportProperties = [
     ['font-style', true, 'normal'],
     ['letter-spacing', true, 'normal'],
     ['text-anchor', true, 'start'],
-    ['dominant-baseline', true, 'auto'],
     ['visibility', true, 'visible'],
     ['color', true, null],
     ['opacity', false, '1'],
@@ -1263,6 +1262,177 @@ function localUrl(value) {
     return value.replace(/url\(\s*(['"]?)[^#'")]*#([^'")]+)\1\s*\)/g, 'url(#$2)');
 }
 
+export function parseColor(text) {
+    const value = String(text).trim().toLowerCase();
+    if (value === 'transparent') {
+        return { r: 0, g: 0, b: 0, a: 0 };
+    }
+
+    const hexMatch = /^#([0-9a-f]+)$/.exec(value);
+    if (hexMatch) {
+        let digits = hexMatch[1];
+        if ((digits.length === 3) || (digits.length === 4)) {
+            digits = [...digits].map(digit => digit + digit).join('');
+        }
+
+        if ((digits.length !== 6) && (digits.length !== 8)) {
+            return null;
+        }
+
+        const channel = index => parseInt(digits.slice(index, index + 2), 16);
+        return { r: channel(0), g: channel(2), b: channel(4), a: digits.length === 8 ? channel(6) / 255 : 1 };
+    }
+
+    const functionMatch = /^rgba?\(([^)]*)\)$/.exec(value);
+    if (!functionMatch) {
+        return null;
+    }
+
+    const parts = functionMatch[1].split(/[\s,/]+/).filter(part => part !== '');
+    if ((parts.length < 3) || (parts.length > 4)) {
+        return null;
+    }
+
+    const channel = part => part.endsWith('%') ? parseFloat(part) * 2.55 : parseFloat(part);
+    const opacity = parts.length === 4 ? (parts[3].endsWith('%') ? parseFloat(parts[3]) / 100 : parseFloat(parts[3])) : 1;
+    const color = { r: channel(parts[0]), g: channel(parts[1]), b: channel(parts[2]), a: opacity };
+    if (![color.r, color.g, color.b, color.a].every(Number.isFinite)) {
+        return null;
+    }
+
+    const limit = (number, high) => Math.min(high, Math.max(0, number));
+    return { r: limit(color.r, 255), g: limit(color.g, 255), b: limit(color.b, 255), a: limit(color.a, 1) };
+}
+
+export function hexColor(color) {
+    return `#${[color.r, color.g, color.b].map(channel => Math.round(Math.min(255, Math.max(0, channel))).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+}
+
+export function exportPaint(value, current, read) {
+    if ((value === '') || (value === 'none') || value.startsWith('url(') || value.startsWith('context-')) {
+        return { value, opacity: 1 };
+    }
+
+    const color = read(value.toLowerCase() === 'currentcolor' ? current : value);
+    if (color === null) {
+        return { value, opacity: 1 };
+    }
+
+    return color.a > 0 ? { value: hexColor(color), opacity: color.a } : { value: 'none', opacity: 1 };
+}
+
+export function exportOpacity(value) {
+    return String(Math.round(value * 1000) / 1000);
+}
+
+function exportNumber(value) {
+    return String(Math.round(value * 100) / 100);
+}
+
+function colorReader() {
+    const colors = new Map();
+    let context = null;
+    const probe = value => {
+        if (context === null) {
+            const canvas = html('canvas');
+            canvas.width = 1;
+            canvas.height = 1;
+            context = canvas.getContext('2d', { willReadFrequently: true });
+        }
+
+        context.clearRect(0, 0, 1, 1);
+        context.fillStyle = value;
+        context.fillRect(0, 0, 1, 1);
+        const data = context.getImageData(0, 0, 1, 1).data;
+        return { r: data[0], g: data[1], b: data[2], a: data[3] / 255 };
+    };
+    return value => {
+        if (!colors.has(value)) {
+            colors.set(value, parseColor(value) ?? (CSS.supports('color', value) ? probe(value) : null));
+        }
+
+        return colors.get(value);
+    };
+}
+
+function exportValues(style, read) {
+    const values = new Map();
+    for (const [name] of ExportProperties) {
+        values.set(name, localUrl(style.getPropertyValue(name)));
+    }
+
+    for (const kind of ['fill', 'stroke']) {
+        const paint = exportPaint(values.get(kind), style.color, read);
+        const opacity = parseFloat(values.get(`${kind}-opacity`));
+        values.set(kind, paint.value);
+        values.set(`${kind}-opacity`, exportOpacity(paint.opacity * (Number.isFinite(opacity) ? opacity : 1)));
+    }
+
+    const color = read(values.get('color'));
+    if (color !== null) {
+        values.set('color', hexColor(color));
+    }
+
+    return values;
+}
+
+function placeBaselines(root) {
+    const shifts = new Map();
+    const moves = [];
+    for (const text of root.querySelectorAll('text, tspan')) {
+        if ((text.localName === 'text') || text.hasAttribute('y')) {
+            const shift = baselineShift(getComputedStyle(text), shifts);
+            if (shift !== 0) {
+                moves.push([text, shift]);
+            }
+        }
+    }
+
+    for (const [text, shift] of moves) {
+        const list = text.y.baseVal;
+        const values = list.numberOfItems === 0 ? [0] : Array.from({ length: list.numberOfItems }, (_, index) => list.getItem(index).value);
+        text.setAttribute('y', values.map(value => exportNumber(value + shift)).join(' '));
+    }
+
+    for (const element of [root, ...root.querySelectorAll('[dominant-baseline]')]) {
+        element.removeAttribute('dominant-baseline');
+    }
+}
+
+function baselineShift(style, shifts) {
+    const baseline = style.dominantBaseline;
+    if (!baseline || (baseline === 'auto') || (baseline === 'alphabetic')) {
+        return 0;
+    }
+
+    const key = `${style.fontStyle} ${style.fontWeight} ${style.fontStretch} ${style.fontSize} ${style.fontFamily}|${baseline}`;
+    if (!shifts.has(key)) {
+        const probe = svg('svg');
+        probe.setAttribute('width', '0');
+        probe.setAttribute('height', '0');
+        probe.style.cssText = 'position:absolute;left:-100000px;top:0;visibility:hidden';
+        const make = value => {
+            const text = svg('text');
+            text.style.fontFamily = style.fontFamily;
+            text.style.fontSize = style.fontSize;
+            text.style.fontWeight = style.fontWeight;
+            text.style.fontStyle = style.fontStyle;
+            text.style.fontStretch = style.fontStretch;
+            text.style.dominantBaseline = value;
+            text.textContent = 'Hg';
+            probe.append(text);
+            return text;
+        };
+        const shifted = make(baseline);
+        const plain = make('alphabetic');
+        document.body.append(probe);
+        shifts.set(key, shifted.getBBox().y - plain.getBBox().y);
+        probe.remove();
+    }
+
+    return shifts.get(key);
+}
+
 async function readDataUrl(url, base, cache) {
     const key = new URL(url, base).href;
     if (!cache.has(key)) {
@@ -1289,7 +1459,7 @@ async function readDataUrl(url, base, cache) {
     return cache.get(key);
 }
 
-function inlineStyles(root) {
+function inlineStyles(root, read) {
     const families = new Set();
     const entries = [];
     const walk = (element, parent) => {
@@ -1300,13 +1470,12 @@ function inlineStyles(root) {
             return;
         }
 
-        const values = new Map();
+        const values = exportValues(style, read);
         const attributes = [];
         for (const [name, inherited, initial] of ExportProperties) {
-            const value = localUrl(style.getPropertyValue(name));
-            values.set(name, value);
+            const value = values.get(name);
             const base = inherited ? (parent?.get(name) ?? initial) : initial;
-            if (value !== base) {
+            if ((value !== base) || element.hasAttribute(name)) {
                 attributes.push([name, value]);
             }
         }
@@ -1350,6 +1519,211 @@ function inlineStyles(root) {
     }
 
     return families;
+}
+
+function inheritedValue(element, name, initial) {
+    return element.closest(`[${name}]`)?.getAttribute(name) ?? initial;
+}
+
+function transformMatrix(list) {
+    let matrix = new DOMMatrix();
+    for (let i = 0; i < list.numberOfItems; i++) {
+        matrix = matrix.multiply(list.getItem(i).matrix);
+    }
+
+    return matrix;
+}
+
+export function hatchPath(box, toPattern, fromPattern, tile, column) {
+    const left = Math.max(column.x, 0);
+    const right = Math.min(column.x + column.width, tile.width);
+    const corners = [[box.x, box.y], [box.x + box.width, box.y], [box.x, box.y + box.height], [box.x + box.width, box.y + box.height]]
+        .map(([x, y]) => [(toPattern.a * x) + (toPattern.c * y) + toPattern.e, (toPattern.b * x) + (toPattern.d * y) + toPattern.f]);
+    const low = Math.min(...corners.map(corner => corner[0]));
+    const high = Math.max(...corners.map(corner => corner[0]));
+    const top = Math.min(...corners.map(corner => corner[1]));
+    const bottom = Math.max(...corners.map(corner => corner[1]));
+    if (!(right > left) || ![tile.x, tile.width, low, high, top, bottom].every(Number.isFinite)) {
+        return '';
+    }
+
+    const point = (u, v) => `${exportNumber((fromPattern.a * u) + (fromPattern.c * v) + fromPattern.e)},${exportNumber((fromPattern.b * u) + (fromPattern.d * v) + fromPattern.f)}`;
+    let path = '';
+    for (let k = Math.floor((low - tile.x - right) / tile.width) + 1; tile.x + (k * tile.width) + left < high; k++) {
+        const origin = tile.x + (k * tile.width);
+        const from = Math.max(low, origin + left);
+        const to = Math.min(high, origin + right);
+        if (to > from) {
+            path += `M${point(from, top)}L${point(to, top)}L${point(to, bottom)}L${point(from, bottom)}Z`;
+        }
+    }
+
+    return path;
+}
+
+export function insetBox(value, box) {
+    const match = /^inset\(([^()]*)\)$/.exec(value);
+    const parts = match ? match[1].trim().split(/\s+/) : [];
+    if ((parts.length === 0) || (parts.length > 4)) {
+        return null;
+    }
+
+    const resolve = (part, size) => {
+        const length = /^(-?\d*\.?\d+(?:e[+-]?\d+)?)(px|%)?$/i.exec(part);
+        if (!length) {
+            return NaN;
+        }
+
+        return length[2] === '%' ? Number(length[1]) * size / 100 : Number(length[1]);
+    };
+    const [top, right = top, bottom = top, left = right] = parts;
+    const insets = [resolve(top, box.height), resolve(right, box.width), resolve(bottom, box.height), resolve(left, box.width)];
+    if (!insets.every(Number.isFinite)) {
+        return null;
+    }
+
+    return { x: box.x + insets[3], y: box.y + insets[0], width: Math.max(0, box.width - insets[1] - insets[3]), height: Math.max(0, box.height - insets[0] - insets[2]) };
+}
+
+function insetClips(root, nextId) {
+    const clips = new Set();
+    for (const element of root.querySelectorAll('[clip-path^="inset("]')) {
+        if (!(element instanceof SVGGeometryElement) || element.parentElement.closest(ExportDefinitions) || (inheritedValue(element, 'stroke', 'none') !== 'none')) {
+            continue;
+        }
+
+        const rect = insetBox(element.getAttribute('clip-path'), element.getBBox());
+        if (rect === null) {
+            continue;
+        }
+
+        const clip = svg('clipPath');
+        clip.id = nextId();
+        const shape = svg('rect');
+        for (const [name, value] of Object.entries(rect)) {
+            shape.setAttribute(name, exportNumber(value));
+        }
+
+        clip.append(shape);
+        element.before(clip);
+        element.setAttribute('clip-path', `url(#${clip.id})`);
+        clips.add(`url(#${clip.id})`);
+    }
+
+    return clips;
+}
+
+function stripeColumns(pattern) {
+    const user = SVGUnitTypes.SVG_UNIT_TYPE_USERSPACEONUSE;
+    const tile = { x: pattern.x.baseVal.value, width: pattern.width.baseVal.value, height: pattern.height.baseVal.value };
+    if ((pattern.patternUnits.baseVal !== user) || (pattern.patternContentUnits.baseVal !== user) || pattern.hasAttribute('viewBox') || pattern.href.baseVal || !(tile.height > 0)) {
+        return null;
+    }
+
+    const columns = [];
+    for (const rect of pattern.children) {
+        if ((rect.localName !== 'rect') || rect.hasAttribute('transform') || rect.hasAttribute('clip-path') || (rect.rx.baseVal.value !== 0) || (rect.ry.baseVal.value !== 0)) {
+            return null;
+        }
+
+        const fill = inheritedValue(rect, 'fill', '#000000');
+        const y = rect.y.baseVal.value;
+        if (!fill.startsWith('#') || (inheritedValue(rect, 'stroke', 'none') !== 'none') || (y > 0) || (y + rect.height.baseVal.value < tile.height)) {
+            return null;
+        }
+
+        columns.push({ x: rect.x.baseVal.value, width: rect.width.baseVal.value, fill, opacity: parseFloat(inheritedValue(rect, 'fill-opacity', '1')) * parseFloat(rect.getAttribute('opacity') ?? '1') });
+    }
+
+    return columns.length > 0 ? { tile, columns } : null;
+}
+
+function flattenPatterns(root, nextId, insets) {
+    const patterns = new Map();
+    for (const pattern of root.querySelectorAll('pattern')) {
+        const stripes = stripeColumns(pattern);
+        if (stripes !== null) {
+            patterns.set(`url(#${pattern.id})`, { pattern, ...stripes });
+        }
+    }
+
+    for (const element of root.querySelectorAll('[fill^="url(#"]')) {
+        const stripes = patterns.get(element.getAttribute('fill'));
+        const geometry = ExportGeometry[element.localName];
+        const clipped = element.getAttribute('clip-path');
+        if (!stripes || !geometry || element.parentElement.closest(ExportDefinitions) || ((clipped !== null) && (!insets.has(clipped) || element.hasAttribute('transform')))) {
+            continue;
+        }
+
+        const patternMatrix = transformMatrix(stripes.pattern.patternTransform.baseVal);
+        const toPattern = patternMatrix.inverse();
+        const fromPattern = transformMatrix(element.transform.baseVal).multiply(patternMatrix);
+        const box = element.getBBox();
+        const parent = element.parentElement;
+        const opacity = parseFloat(inheritedValue(element, 'fill-opacity', '1'));
+        const clip = svg('clipPath');
+        clip.id = nextId();
+        const paths = [];
+        for (const column of stripes.columns) {
+            const d = hatchPath(box, toPattern, fromPattern, stripes.tile, column);
+            if (!d) {
+                continue;
+            }
+
+            const path = svg('path');
+            path.setAttribute('d', d);
+            path.setAttribute('fill', column.fill);
+            const value = exportOpacity(opacity * column.opacity);
+            if (value !== inheritedValue(parent, 'fill-opacity', '1')) {
+                path.setAttribute('fill-opacity', value);
+            }
+
+            if (inheritedValue(parent, 'stroke', 'none') !== 'none') {
+                path.setAttribute('stroke', 'none');
+            }
+
+            for (const name of ['opacity', 'visibility']) {
+                if (element.hasAttribute(name)) {
+                    path.setAttribute(name, element.getAttribute(name));
+                }
+            }
+
+            path.setAttribute('clip-path', `url(#${clip.id})`);
+            paths.push(path);
+        }
+
+        if (paths.length > 0) {
+            const shape = svg(element.localName);
+            for (const name of [...geometry, 'transform']) {
+                if (element.hasAttribute(name)) {
+                    shape.setAttribute(name, element.getAttribute(name));
+                }
+            }
+
+            clip.append(shape);
+            if (clipped === null) {
+                element.before(clip, ...paths);
+            } else {
+                const group = svg('g');
+                group.setAttribute('clip-path', clipped);
+                group.append(...paths);
+                element.before(clip, group);
+            }
+        }
+
+        if (inheritedValue(element, 'stroke', 'none') === 'none') {
+            element.remove();
+        } else {
+            element.setAttribute('fill', 'none');
+        }
+    }
+
+    const used = new Set([...root.querySelectorAll('[fill^="url(#"], [stroke^="url(#"]')].flatMap(element => [element.getAttribute('fill'), element.getAttribute('stroke')]));
+    for (const [paint, stripes] of patterns) {
+        if (!used.has(paint)) {
+            stripes.pattern.remove();
+        }
+    }
 }
 
 async function fontFaceRules() {
@@ -6794,7 +7168,13 @@ class GanttView {
                 element.classList.remove(Selected, 'mussel-gantt-dragging');
             }
 
-            const families = inlineStyles(clone);
+            placeBaselines(clone);
+            const read = colorReader();
+            const families = inlineStyles(clone, read);
+            const token = Math.random().toString(36).slice(2);
+            let clips = 0;
+            const nextId = () => `mussel-gantt-clip-${token}-${clips++}`;
+            flattenPatterns(clone, nextId, insetClips(clone, nextId));
             const fonts = options.fonts ? await embedFonts(families, new Map()) : '';
             const width = Number(clone.getAttribute('width'));
             const height = Number(clone.getAttribute('height'));
@@ -6807,9 +7187,14 @@ class GanttView {
 
             if (options.background) {
                 const ground = svg('rect');
+                const paint = exportPaint(getComputedStyle(this.root).backgroundColor, '', read);
                 ground.setAttribute('width', String(width));
                 ground.setAttribute('height', String(height));
-                ground.setAttribute('fill', getComputedStyle(this.root).backgroundColor);
+                ground.setAttribute('fill', paint.value);
+                if (paint.opacity < 1) {
+                    ground.setAttribute('fill-opacity', exportOpacity(paint.opacity));
+                }
+
                 defs.after(ground);
             }
 

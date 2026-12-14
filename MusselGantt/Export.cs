@@ -31,6 +31,10 @@ public sealed record GanttSvgExportOptions
 
 public sealed record GanttImageExportOptions
 {
+    internal const double DefaultScale = 1;
+
+    internal const double DefaultQuality = 0.92;
+
     public bool IncludeTable { get; init; } = true;
 
     public GanttExportRange Range { get; init; }
@@ -39,9 +43,9 @@ public sealed record GanttImageExportOptions
 
     public GanttImageFormat Format { get; init; }
 
-    public double Scale { get; init; } = 1;
+    public double Scale { get; init; } = DefaultScale;
 
-    public double Quality { get; init; } = 0.92;
+    public double Quality { get; init; } = DefaultQuality;
 }
 
 public sealed class GanttExportResult

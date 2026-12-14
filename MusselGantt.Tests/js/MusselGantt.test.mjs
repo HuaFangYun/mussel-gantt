@@ -9,7 +9,7 @@ import {
     dateParts, dayNumber, monthGrid, formatYearMonth, formatEditDate, parseClipboard, toTsv, splitList, assignedUnits, nextIndex, filterItems, currentItem,
     canDrawAt, createTimeCalendar, timeStep, shiftDays, moveTimes, moveTimeTo, shiftTimes, startTimes, finishTimes, newTimes,
     timeProgressAt, timeDonePosition, formatDateTime, formatDuration, rowTops, unitTop, rowAtUnit, dayDonePosition, dayProgressAt, dayRangeTimes,
-    recountTimes, shiftRangeTimes, dropAmount, dropRange
+    recountTimes, shiftRangeTimes, dropAmount, dropRange, parseColor, hexColor, exportPaint, exportOpacity, hatchPath, insetBox
 } from '../../MusselGantt/wwwroot/MusselGantt.js';
 
 const scale = JSON.parse(readFileSync(new URL('./fixtures/scale.json', import.meta.url), 'utf8'));
@@ -459,6 +459,93 @@ test('a canvas beyond the limits of the browser is too large, whether the probe 
     const context = (getImageData) => ({ fillStyle: '', fillRect() { }, clearRect() { }, getImageData });
     assert.equal(canDrawAt(context(() => ({ data: [0, 0, 0, 0] })), 70000, 0), false);
     assert.equal(canDrawAt(context(() => { throw new Error('NS_ERROR_FAILURE'); }), 70000, 0), false);
+});
+
+test('hex and rgb colors are read with their alpha', () => {
+    assert.deepEqual(parseColor('#ABC'), { r: 170, g: 187, b: 204, a: 1 });
+    assert.deepEqual(parseColor('#11223380'), { r: 17, g: 34, b: 51, a: 128 / 255 });
+    assert.deepEqual(parseColor('rgb(154, 103, 0)'), { r: 154, g: 103, b: 0, a: 1 });
+    assert.deepEqual(parseColor('rgba(10, 20, 30, 0.5)'), { r: 10, g: 20, b: 30, a: 0.5 });
+    assert.deepEqual(parseColor('rgb(10 20 30 / 25%)'), { r: 10, g: 20, b: 30, a: 0.25 });
+    assert.deepEqual(parseColor('rgb(300, -5, 0)'), { r: 255, g: 0, b: 0, a: 1 });
+    assert.deepEqual(parseColor(' Transparent '), { r: 0, g: 0, b: 0, a: 0 });
+});
+
+test('colors that are not hex or rgb are left to the browser', () => {
+    for (const value of ['oklch(0.5 0.1 200)', 'color(srgb 1 0 0)', 'red', '#12345', 'rgb(1, 2)', 'rgb(a, b, c)', '']) {
+        assert.equal(parseColor(value), null, value);
+    }
+});
+
+test('a hex color rounds and limits its channels', () => {
+    assert.equal(hexColor({ r: 255.4, g: -3, b: 127.5 }), '#FF0080');
+});
+
+test('an exported paint is a hex color with its alpha as the opacity', () => {
+    const read = value => parseColor(value) ?? (value.startsWith('oklch(') ? { r: 31.4, g: 120, b: 255, a: 0.12 } : null);
+    assert.deepEqual(exportPaint('rgb(154, 103, 0)', '', read), { value: '#9A6700', opacity: 1 });
+    assert.deepEqual(exportPaint('oklch(0.58 0.16 255 / 0.12)', '', read), { value: '#1F78FF', opacity: 0.12 });
+    assert.deepEqual(exportPaint('currentcolor', 'rgba(255, 0, 0, 0.5)', read), { value: '#FF0000', opacity: 0.5 });
+    assert.deepEqual(exportPaint('rgba(0, 0, 0, 0)', '', read), { value: 'none', opacity: 1 });
+});
+
+test('paints that are not colors are exported as they are', () => {
+    const read = () => {
+        throw new Error('The paint was read as a color.');
+    };
+    for (const value of ['none', 'url(#hatch)', 'context-stroke', '']) {
+        assert.deepEqual(exportPaint(value, '', read), { value, opacity: 1 });
+    }
+
+    assert.deepEqual(exportPaint('unknown(1)', '', () => null), { value: 'unknown(1)', opacity: 1 });
+});
+
+test('an exported opacity keeps three decimals', () => {
+    assert.equal(exportOpacity(1), '1');
+    assert.equal(exportOpacity(0.12 * 0.5), '0.06');
+    assert.equal(exportOpacity(31 / 255), '0.122');
+});
+
+test('hatch stripes repeat across the box at the tile width', () => {
+    const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    assert.equal(hatchPath({ x: 0, y: 0, width: 12, height: 6 }, identity, identity, { x: 0, width: 6 }, { x: 0, width: 3 }), 'M0,0L3,0L3,6L0,6ZM6,0L9,0L9,6L6,6Z');
+});
+
+test('hatch stripes follow the pattern transform and the element transform', () => {
+    const toPattern = { a: 0, b: -1, c: 1, d: 0, e: 0, f: 0 };
+    const fromPattern = { a: 0, b: 1, c: -1, d: 0, e: 10, f: 20 };
+    assert.equal(hatchPath({ x: 0, y: 0, width: 6, height: 12 }, toPattern, fromPattern, { x: 0, width: 6 }, { x: 0, width: 3 }), 'M16,20L16,23L10,23L10,20ZM16,26L16,29L10,29L10,26Z');
+});
+
+test('hatch stripes start from the tile offset and are cut at the box edges', () => {
+    const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    assert.equal(hatchPath({ x: 0, y: 0, width: 12, height: 6 }, identity, identity, { x: -1, width: 6 }, { x: 0, width: 3 }), 'M0,0L2,0L2,6L0,6ZM5,0L8,0L8,6L5,6ZM11,0L12,0L12,6L11,6Z');
+});
+
+test('an empty stripe or a box that is not finite draws no hatch', () => {
+    const identity = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    assert.equal(hatchPath({ x: 0, y: 0, width: 12, height: 6 }, identity, identity, { x: 0, width: 6 }, { x: 0, width: 0 }), '');
+    assert.equal(hatchPath({ x: 0, y: 0, width: Infinity, height: 6 }, identity, identity, { x: 0, width: 6 }, { x: 0, width: 3 }), '');
+    assert.equal(hatchPath({ x: 0, y: 0, width: 12, height: 6 }, { ...identity, a: NaN }, identity, { x: 0, width: 6 }, { x: 0, width: 3 }), '');
+});
+
+test('an inset clip is the box less its insets', () => {
+    const box = { x: 10, y: 20, width: 40, height: 16 };
+    assert.deepEqual(insetBox('inset(0px 50% 0px 0px)', box), { x: 10, y: 20, width: 20, height: 16 });
+    assert.deepEqual(insetBox('inset(0px 25% 0px 50%)', box), { x: 30, y: 20, width: 10, height: 16 });
+    assert.deepEqual(insetBox('inset(2px 10%)', box), { x: 14, y: 22, width: 32, height: 12 });
+    assert.deepEqual(insetBox('inset(1px 2px 3px)', box), { x: 12, y: 21, width: 36, height: 12 });
+    assert.deepEqual(insetBox('inset(4px)', box), { x: 14, y: 24, width: 32, height: 8 });
+});
+
+test('insets wider than the box leave an empty clip', () => {
+    assert.deepEqual(insetBox('inset(0px 60% 0px 50%)', { x: 10, y: 20, width: 40, height: 16 }), { x: 30, y: 20, width: 0, height: 16 });
+});
+
+test('insets that are not plain lengths are left as they are', () => {
+    for (const value of ['inset(0px calc(50% + 1px) 0px 0px)', 'inset(0px 50% round 2px)', 'inset(1px 2px 3px 4px 5px)', 'inset()', 'inset(1em)', 'inset(0px 50% 0px 0px) border-box', 'circle(50%)']) {
+        assert.equal(insetBox(value, { x: 10, y: 20, width: 40, height: 16 }), null, value);
+    }
 });
 
 test('working minutes, working days and snaps match the C# calendar in minutes', () => {
