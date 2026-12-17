@@ -15,11 +15,11 @@ public readonly record struct GanttIdChange(string OldId, string NewId);
 
 public sealed class GanttChangedEventArgs : EventArgs
 {
-    private readonly ImmutableDictionary<string, GanttChangeParts> taskParts;
+    private readonly Dictionary<string, GanttChangeParts> taskParts;
 
-    private readonly ImmutableDictionary<GanttDependencyKey, GanttChangeParts> dependencyParts;
+    private readonly Dictionary<GanttDependencyKey, GanttChangeParts> dependencyParts;
 
-    private readonly ImmutableDictionary<string, GanttChangeParts> resourceParts;
+    private readonly Dictionary<string, GanttChangeParts> resourceParts;
 
     internal GanttChangedEventArgs(GanttSnapshot before, GanttSnapshot after, GanttChangeOrigin origin, object? tag, ChangeSet changes)
     {

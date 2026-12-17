@@ -20,7 +20,7 @@ internal sealed class WorkCalendar
 
     private readonly DaySchedule[] weekdays = new DaySchedule[7];
 
-    private readonly int[] blockDays = new int[8];
+    private readonly long[] blockDays = new long[8];
 
     private readonly long[] blockMinutes = new long[8];
 
@@ -30,7 +30,7 @@ internal sealed class WorkCalendar
 
     private readonly int[] exceptionDays;
 
-    private readonly int[] dayChanges;
+    private readonly long[] dayChanges;
 
     private readonly long[] minuteChanges;
 
@@ -81,7 +81,7 @@ internal sealed class WorkCalendar
         }
 
         exceptionDays = [.. changes.Keys];
-        dayChanges = new int[exceptionDays.Length + 1];
+        dayChanges = new long[exceptionDays.Length + 1];
         minuteChanges = new long[exceptionDays.Length + 1];
         var index = 0;
         foreach (var (dayChange, minuteChange) in changes.Values)
@@ -201,6 +201,8 @@ internal sealed class WorkCalendar
 
     public TimeSpan WorkingTime(DateTime from, DateTime to) => new(Ticks(to) - Ticks(from));
 
+    public long Minutes(DateTime from, DateTime to) => (Ticks(Dates.RoundToMinute(to)) - Ticks(Dates.RoundToMinute(from))) / TicksPerMinute;
+
     public int Compare(DateTime x, DateTime y) => x == y ? 0 : Ticks(x).CompareTo(Ticks(y));
 
     public DateTime Snap(DateTime time, TimeSide side) => side switch
@@ -249,25 +251,16 @@ internal sealed class WorkCalendar
             throw Dates.OutOfRange();
         }
 
-        var low = 0;
-        var high = Dates.MaxDay;
-        while (low < high)
-        {
-            var middle = low + ((high - low) / 2);
-            var after = MinutesBefore(middle + 1) * TicksPerMinute;
-            if (finish ? after >= ticks : after > ticks)
-            {
-                high = middle;
-            }
-            else
-            {
-                low = middle + 1;
-            }
-        }
+        var day = DayPast((finish ? ticks - 1 : ticks) / TicksPerMinute, blockMinutes, minuteChanges);
+        var offset = ticks - (MinutesBefore(day) * TicksPerMinute);
+        var schedule = ScheduleOf(day);
+        return Combine(day, finish ? schedule.FinishTime(offset) : schedule.StartTime(offset));
+    }
 
-        var offset = ticks - (MinutesBefore(low) * TicksPerMinute);
-        var schedule = ScheduleOf(low);
-        return Combine(low, finish ? schedule.FinishTime(offset) : schedule.StartTime(offset));
+    private static long Before(int day, long[] blocks)
+    {
+        var (weeks, rest) = Math.DivRem(day, 7);
+        return (weeks * blocks[7]) + blocks[rest];
     }
 
     private static (int Day, long Offset) Split(DateTime time) => ((int)(time.Ticks / TimeSpan.TicksPerDay), time.Ticks % TimeSpan.TicksPerDay);
@@ -328,17 +321,9 @@ internal sealed class WorkCalendar
         return schedule.IsWorking ? schedule : nominal;
     }
 
-    private long WorkDaysBefore(int day)
-    {
-        var (weeks, rest) = Math.DivRem(day, 7);
-        return (weeks * blockDays[7]) + blockDays[rest] + dayChanges[LowerBound(day)];
-    }
+    private long WorkDaysBefore(int day) => Before(day, blockDays) + dayChanges[LowerBound(day)];
 
-    private long MinutesBefore(int day)
-    {
-        var (weeks, rest) = Math.DivRem(day, 7);
-        return (weeks * blockMinutes[7]) + blockMinutes[rest] + minuteChanges[LowerBound(day)];
-    }
+    private long MinutesBefore(int day) => Before(day, blockMinutes) + minuteChanges[LowerBound(day)];
 
     private int LowerBound(int day)
     {
@@ -358,12 +343,17 @@ internal sealed class WorkCalendar
             throw Dates.OutOfRange();
         }
 
+        return DayPast(index, blockDays, dayChanges);
+    }
+
+    private int DayPast(long count, long[] blocks, long[] changes)
+    {
         var low = 0;
-        var high = Dates.MaxDay;
+        var high = exceptionDays.Length;
         while (low < high)
         {
-            var middle = low + ((high - low) / 2);
-            if (WorkDaysBefore(middle + 1) > index)
+            var middle = (low + high) / 2;
+            if (Before(exceptionDays[middle] + 1, blocks) + changes[middle + 1] > count)
             {
                 high = middle;
             }
@@ -373,7 +363,20 @@ internal sealed class WorkCalendar
             }
         }
 
-        return low;
+        var day = Int64.MaxValue;
+        if (blocks[7] > 0)
+        {
+            var (weeks, rest) = Math.DivRem(count - changes[low], blocks[7]);
+            var offset = 0;
+            while (blocks[offset + 1] <= rest)
+            {
+                offset++;
+            }
+
+            day = (weeks * 7) + offset;
+        }
+
+        return (int)(low < exceptionDays.Length ? Math.Min(day, exceptionDays[low]) : day);
     }
 
     private sealed class DaySchedule

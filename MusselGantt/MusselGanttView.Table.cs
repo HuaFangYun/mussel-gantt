@@ -23,10 +23,6 @@ public sealed partial class MusselGanttView
 
     private object? overallocationsKey;
 
-    private ImmutableDictionary<string, GanttTaskColor> resourceColors = [];
-
-    private object? resourceColorsKey;
-
     private static readonly TableRowData EmptyRowData = new(RowKind.Empty, null, string.Empty, 0, false, string.Empty) { Permissions = GanttTaskPermissions.All };
 
     private TableRowData? previousTotalRow;
@@ -145,18 +141,13 @@ public sealed partial class MusselGanttView
     private TableRowData TaskTableRow(int row)
     {
         var task = snapshot.Tasks[row];
-        if (!tableRows.TryGetValue(task.Id, out var data))
+        if (tableRows.TryGet(task.Id, out var data))
         {
-            data = CreateTableRow(task, row);
-            if (previousTableRows.TryGetValue(task.Id, out var last) && last.Equals(data))
-            {
-                data = last;
-            }
-
-            tableRows[task.Id] = data;
+            return data;
         }
 
-        return data;
+        var inputs = InputsOf(task, row) with { Rows = snapshot.Index.Rows };
+        return tableRows.TryKeep(task.Id, inputs, out data) ? data : tableRows.Add(task.Id, inputs, CreateTableRow(task, row, inputs));
     }
 
     private TableRowData Variant(object key, TableRowData created)
@@ -193,17 +184,7 @@ public sealed partial class MusselGanttView
         });
     }
 
-    private string? ResourceColor(string resourceId)
-    {
-        var size = PaletteSize;
-        if (!Equals(resourceColorsKey, (snapshot, size)))
-        {
-            resourceColorsKey = (snapshot, size);
-            resourceColors = snapshot.GetResourceColors(size);
-        }
-
-        return resourceColors.TryGetValue(resourceId, out var color) ? ColorValue(color) : null;
-    }
+    private string? ResourceColor(string resourceId) => ColorValue(colors.Resources[resourceId]);
 
     private bool OverallocatedInView(string resourceId)
     {
@@ -230,7 +211,7 @@ public sealed partial class MusselGanttView
         return snapshot.GetResourceLoad(resourceId, start, end).Overallocated;
     }
 
-    private TableRowData CreateTableRow(GanttTask task, int row)
+    private TableRowData CreateTableRow(GanttTask task, int row, TaskInputs inputs)
     {
         var group = snapshot.SizeAt(row) > 1;
         var violations = group ? [] : snapshot.GetTaskViolations(task.Id);
@@ -257,7 +238,7 @@ public sealed partial class MusselGanttView
             Asap = task.Mode == GanttTaskMode.AsSoonAsPossible,
             Notes = FirstLine(task.Notes),
             NotesText = task.Notes ?? string.Empty,
-            Slack = SlackText(task.Id),
+            Slack = viewColumns.HasSlack && (inputs.Critical.Slack is { } days) ? DurationText(days) : string.Empty,
             BaselineStart = baseline is null ? string.Empty : DateTimeText(baseline.Start, baseline.Kind == GanttTaskKind.Milestone),
             BaselineFinish = baseline is null ? string.Empty : DateTimeText(baseline.Finish, true),
             StartVariance = variance is { } start ? TextFormats.Variance(start.Start, language) : string.Empty,
@@ -283,20 +264,17 @@ public sealed partial class MusselGanttView
             FinishClock = Hourly ? TextFormats.ClockText(task.Finish, true) : null,
             Position = snapshot.PositionAt(row),
             SetSize = snapshot.SiblingCountAt(row),
-            Permissions = PermissionsOf(task),
+            Permissions = inputs.Permissions,
             StartIssue = Issues(violations, GanttTaskEnd.Start),
             FinishIssue = Issues(violations, GanttTaskEnd.Finish),
             Late = LateLine(ShowLateTasks && (progressAsOf is { } asOf) ? snapshot.ScheduleAt(row, asOf) : null),
             Tentative = TentativeOf(task, row),
-            Color = colors.TryGetValue(task.Id, out var color) ? ColorValue(color) : null,
+            Color = ColorValue(inputs.Color),
             Classes = ClassesOf(task, row)
         };
     }
 
     internal string EditDate(DateOnly date) => TextFormats.EditDate(date, language);
-
-    private string SlackText(string taskId) =>
-        viewColumns.HasSlack && (CriticalPathOf().Path.GetSlack(taskId) is { } days) ? DurationText(days) : string.Empty;
 
     private TableRowData CreateTotalRow()
     {

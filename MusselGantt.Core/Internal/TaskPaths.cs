@@ -24,10 +24,10 @@ internal static class TaskPaths
             self[ancestor] = true;
         }
 
-        var links = new HashSet<GanttDependencyKey>();
+        var links = new HashSet<GanttLink>();
         var before = Walk(snapshot, leaves, self, links, false);
         var after = Walk(snapshot, leaves, self, links, true);
-        var tight = new HashSet<GanttDependencyKey>();
+        var tight = new HashSet<GanttLink>();
         var driving = Driving(snapshot, leaves, self, tight);
         var driven = Driven(snapshot, leaves, self, tight);
         return new GanttTaskPath
@@ -36,8 +36,8 @@ internal static class TaskPaths
             DrivingPredecessors = Tasks(snapshot, x => driving[x]),
             Successors = Tasks(snapshot, x => !self[x] && (after[2 * x] || after[(2 * x) + 1])),
             DrivenSuccessors = Tasks(snapshot, x => driven[x]),
-            Dependencies = [.. snapshot.Dependencies.Where(x => links.Contains(x.Key))],
-            DrivingDependencies = [.. snapshot.Dependencies.Where(x => links.Contains(x.Key) && tight.Contains(x.Key))]
+            Dependencies = [.. links.OrderBy(static x => x.Order).Select(static x => x.Dependency)],
+            DrivingDependencies = [.. links.Where(tight.Contains).OrderBy(static x => x.Order).Select(static x => x.Dependency)]
         };
     }
 
@@ -55,7 +55,7 @@ internal static class TaskPaths
         return builder.ToImmutable();
     }
 
-    private static bool[] Walk(GanttSnapshot snapshot, List<int> leaves, bool[] self, HashSet<GanttDependencyKey> links, bool forward)
+    private static bool[] Walk(GanttSnapshot snapshot, List<int> leaves, bool[] self, HashSet<GanttLink> links, bool forward)
     {
         var reached = new bool[2 * snapshot.Tasks.Length];
         var queue = new Queue<int>();
@@ -70,18 +70,12 @@ internal static class TaskPaths
             var exit = (node % 2) == 1;
             if (exit == forward)
             {
-                var id = snapshot.Tasks[row].Id;
-                foreach (var dependency in forward ? snapshot.SuccessorsOf(id) : snapshot.PredecessorsOf(id))
+                foreach (var link in forward ? snapshot.OutgoingAt(row) : snapshot.IncomingAt(row))
                 {
-                    var other = snapshot.RowOf(forward ? dependency.SuccessorId : dependency.PredecessorId);
-                    if (other < 0)
-                    {
-                        continue;
-                    }
-
+                    var other = snapshot.RowOf(forward ? link.To : link.From);
                     if (!self[row] || !self[other])
                     {
-                        links.Add(dependency.Key);
+                        links.Add(link);
                     }
 
                     Visit(reached, queue, (2 * other) + (forward ? 0 : 1));
@@ -139,7 +133,7 @@ internal static class TaskPaths
         }
     }
 
-    private static bool[] Driving(GanttSnapshot snapshot, List<int> leaves, bool[] self, HashSet<GanttDependencyKey> tight)
+    private static bool[] Driving(GanttSnapshot snapshot, List<int> leaves, bool[] self, HashSet<GanttLink> tight)
     {
         var marked = new bool[snapshot.Tasks.Length];
         var seen = new bool[snapshot.Tasks.Length];
@@ -157,17 +151,17 @@ internal static class TaskPaths
         {
             for (var node = leaf; node >= 0; node = snapshot.ParentAt(node))
             {
-                foreach (var dependency in snapshot.PredecessorsOf(snapshot.Tasks[node].Id))
+                foreach (var link in snapshot.IncomingAt(node))
                 {
-                    var predecessor = snapshot.RowOf(dependency.PredecessorId);
-                    if ((predecessor < 0) || !Tight(snapshot, dependency, predecessor, leaf))
+                    var predecessor = snapshot.RowOf(link.From);
+                    if (!Tight(snapshot, link.Dependency, predecessor, leaf))
                     {
                         continue;
                     }
 
-                    tight.Add(dependency.Key);
+                    tight.Add(link);
                     Mark(marked, self, predecessor);
-                    foreach (var anchor in Leaves(snapshot, predecessor).Where(x => Anchors(snapshot, predecessor, x, dependency.Type)))
+                    foreach (var anchor in Leaves(snapshot, predecessor).Where(x => Anchors(snapshot, predecessor, x, link.Dependency.Type)))
                     {
                         Mark(marked, self, anchor);
                         if (!seen[anchor] && Movable(snapshot, anchor))
@@ -183,7 +177,7 @@ internal static class TaskPaths
         return marked;
     }
 
-    private static bool[] Driven(GanttSnapshot snapshot, List<int> leaves, bool[] self, HashSet<GanttDependencyKey> tight)
+    private static bool[] Driven(GanttSnapshot snapshot, List<int> leaves, bool[] self, HashSet<GanttLink> tight)
     {
         var marked = new bool[snapshot.Tasks.Length];
         var seen = new bool[snapshot.Tasks.Length];
@@ -198,22 +192,22 @@ internal static class TaskPaths
         {
             for (var node = leaf; node >= 0; node = snapshot.ParentAt(node))
             {
-                foreach (var dependency in snapshot.SuccessorsOf(snapshot.Tasks[node].Id))
+                foreach (var link in snapshot.OutgoingAt(node))
                 {
-                    var successor = snapshot.RowOf(dependency.SuccessorId);
-                    if ((successor < 0) || ((node != leaf) && !Anchors(snapshot, node, leaf, dependency.Type)))
+                    var successor = snapshot.RowOf(link.To);
+                    if ((node != leaf) && !Anchors(snapshot, node, leaf, link.Dependency.Type))
                     {
                         continue;
                     }
 
                     foreach (var follower in Leaves(snapshot, successor))
                     {
-                        if (!Movable(snapshot, follower) || !Tight(snapshot, dependency, node, follower))
+                        if (!Movable(snapshot, follower) || !Tight(snapshot, link.Dependency, node, follower))
                         {
                             continue;
                         }
 
-                        tight.Add(dependency.Key);
+                        tight.Add(link);
                         Mark(marked, self, follower);
                         Mark(marked, self, successor);
                         if (!seen[follower])

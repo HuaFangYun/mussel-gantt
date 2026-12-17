@@ -1,7 +1,5 @@
 namespace MusselGantt;
 
-using System.Collections.Specialized;
-using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
@@ -11,35 +9,13 @@ using MusselGantt.Internal;
 public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties)] TItem> : IDependencySide
     where TItem : class
 {
-    private readonly BindingHub hub;
-
-    private readonly string listName;
-
-    private readonly Func<IList<TItem>?> source;
+    private readonly BoundItems<TItem, GanttDependencyKey> bound;
 
     private readonly Dictionary<GanttDependencyKey, TItem> items = [];
 
-    private readonly Dictionary<TItem, GanttDependencyKey> keys = new(ReferenceEqualityComparer.Instance);
-
-    private readonly Dictionary<GanttDependencyKey, TItem> incoming = [];
-
-    private readonly HashSet<TItem> dirty = new(ReferenceEqualityComparer.Instance);
-
-    private readonly HashSet<string> names = new(StringComparer.Ordinal);
+    private readonly Dictionary<GanttDependencyKey, (TItem Item, int Index)> incoming = [];
 
     private readonly ConditionalWeakTable<GanttDependency, TItem> remembered = [];
-
-    private List<(TItem Item, GanttDependencyKey Key)> loaded = [];
-
-    private IList<TItem>? loadedList;
-
-    private IList<TItem>? list;
-
-    private INotifyCollectionChanged? observed;
-
-    private bool membership;
-
-    private bool all;
 
     private BoundId<TItem>? predecessor;
 
@@ -51,24 +27,12 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
 
     private BoundSlot<TItem, GanttLagUnit>? lagUnit;
 
-    internal GanttDependencyBinding(BindingHub hub, string listName, Func<IList<TItem>?> source)
-    {
-        this.hub = hub;
-        this.listName = listName;
-        this.source = source;
-    }
+    internal GanttDependencyBinding(BindingHub hub, string listName, Func<IList<TItem>?> source) =>
+        bound = new BoundItems<TItem, GanttDependencyKey>(hub, listName, "dependencies", source);
 
     public Func<TItem>? Create { get; set; }
 
-    string IBindingSide.ListName => listName;
-
-    bool IBindingSide.ListReplaced => !ReferenceEquals(list, source());
-
-    bool IBindingSide.CanChangeItems => CanChangeItems;
-
-    bool IBindingSide.IsDirty => membership || all || (dirty.Count > 0);
-
-    private bool CanChangeItems => list is { IsReadOnly: false };
+    IBoundItems IBindingSide.Items => bound;
 
     public GanttDependencyBinding<TItem> Predecessor(Expression<Func<TItem, string?>> property) => Set(out predecessor, BoundId<TItem>.Of(property));
 
@@ -103,13 +67,13 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
         }
 
         BindingItems.RequireConstructor(Create);
-        string?[] bound = [predecessor.Name, successor.Name, type?.Name, lag?.Name, lagUnit?.Name];
-        names.UnionWith(bound.OfType<string>());
+        string?[] names = [predecessor.Name, successor.Name, type?.Name, lag?.Name, lagUnit?.Name];
+        bound.Names.UnionWith(names.OfType<string>());
     }
 
     List<GanttDependency> IDependencySide.Read()
     {
-        var next = source();
+        var next = bound.Source;
         var read = new List<(TItem Item, GanttDependencyKey Key)>();
         var result = new List<GanttDependency>();
         var index = 0;
@@ -121,14 +85,13 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
             index++;
         }
 
-        loaded = read;
-        loadedList = next;
+        bound.Load(next, read);
         return result;
     }
 
-    BindingRefusal? IBindingSide.Check(GanttSnapshot before, GanttSnapshot after, ChangeSet changes)
+    BindingRefusal? IBindingSide.Check(IElementReader before, IElementReader after, ChangeSet changes)
     {
-        if (((changes.Dependencies.Added.Count > 0) || (changes.Dependencies.Deleted.Count > 0)) && !CanChangeItems)
+        if (((changes.Dependencies.Added.Count > 0) || (changes.Dependencies.Deleted.Count > 0)) && !bound.CanChange)
         {
             return BindingRefusal.ReadOnly("dependencies");
         }
@@ -156,83 +119,84 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
 
     void IBindingSide.Rebind(GanttSnapshot snapshot)
     {
-        UntrackAll();
+        items.Clear();
         incoming.Clear();
-        membership = false;
-        all = false;
-        list = loadedList;
-        loadedList = null;
-        Observe(list);
-        foreach (var (item, key) in loaded)
+        foreach (var (item, key) in bound.Bind())
         {
-            Track(item, key);
-            var dependency = snapshot.FindDependency(key.PredecessorId, key.SuccessorId)!;
-            remembered.AddOrUpdate(dependency, item);
-            WriteDependency(item, dependency);
+            items.Add(key, item);
+            WriteDependency(item, Find(snapshot, key)!);
         }
-
-        loaded = [];
     }
 
     void IBindingSide.Write(GanttChangedEventArgs e)
     {
-        foreach (var key in e.DeletedDependencies)
+        var left = new List<TItem>();
+        foreach (var key in e.DeletedDependencies.Concat(e.UpdatedDependencies.Where(incoming.ContainsKey)))
         {
-            if ((Untrack(key) is { } item) && CanChangeItems && !incoming.Values.Any(x => ReferenceEquals(x, item)))
+            if (items.Remove(key, out var item))
             {
-                BindingItems.Remove(list!, item);
+                remembered.AddOrUpdate(Find(e.Before, key)!, item);
+                left.Add(item);
             }
+        }
+
+        foreach (var (key, (item, index)) in incoming)
+        {
+            items[key] = item;
+            bound.Track(item, key, index);
+        }
+
+        incoming.Clear();
+        foreach (var item in left.Where(x => !ReferenceEquals(items.GetValueOrDefault(bound.KeyOf(x)), x)))
+        {
+            bound.Remove(item);
         }
 
         foreach (var key in e.AddedDependencies)
         {
-            if (e.After.FindDependency(key.PredecessorId, key.SuccessorId) is not { } dependency)
+            if (Find(e.After, key) is not { } dependency)
             {
                 continue;
             }
 
-            if (incoming.Remove(key, out var arrived))
+            if (items.TryGetValue(key, out var arrived))
             {
-                Track(arrived, key);
-                remembered.AddOrUpdate(dependency, arrived);
                 WriteDependency(arrived, dependency);
-                continue;
             }
-
-            if (CanChangeItems)
+            else if (bound.CanChange)
             {
-                var item = remembered.TryGetValue(dependency, out var kept) ? kept : BindingItems.New(Create);
-                Track(item, key);
-                remembered.AddOrUpdate(dependency, item);
+                var item = remembered.TryGetValue(dependency, out var kept) && !bound.Contains(kept) ? kept : BindingItems.New(Create);
+                items[key] = item;
+                bound.Track(item, key);
                 WriteDependency(item, dependency);
-                list!.Add(item);
+                bound.Add(item);
             }
         }
 
         foreach (var key in e.UpdatedDependencies)
         {
-            if (incoming.Remove(key, out var arrived))
+            if (items.TryGetValue(key, out var item) && (Find(e.After, key) is { } dependency))
             {
-                Untrack(key);
-                Track(arrived, key);
-            }
-
-            if (items.TryGetValue(key, out var item) && !dirty.Contains(item) && (e.After.FindDependency(key.PredecessorId, key.SuccessorId) is { } dependency))
-            {
-                remembered.AddOrUpdate(dependency, item);
-                WriteDependency(item, dependency);
+                remembered.AddOrUpdate(Find(e.Before, key)!, item);
+                if (!bound.IsWaiting(item))
+                {
+                    WriteDependency(item, dependency);
+                }
             }
         }
     }
 
     void IBindingSide.RenameTask(GanttIdChange change, GanttSnapshot after)
     {
-        foreach (var (key, item) in items.Where(x => Is(x.Key.PredecessorId, change.OldId) || Is(x.Key.SuccessorId, change.OldId)).ToArray())
+        foreach (var key in after.GetPredecessors(change.NewId).Concat(after.GetSuccessors(change.NewId)).Select(static x => x.Key))
         {
-            items.Remove(key);
-            var renamed = new GanttDependencyKey(Map(key.PredecessorId, change), Map(key.SuccessorId, change));
-            items[renamed] = item;
-            keys[item] = renamed;
+            if (!items.Remove(new GanttDependencyKey(Before(key.PredecessorId, change), Before(key.SuccessorId, change)), out var item))
+            {
+                continue;
+            }
+
+            items[key] = item;
+            bound.Track(item, key);
             if (Is(predecessor!.Read(item), change.OldId))
             {
                 predecessor.Write(item, change.NewId);
@@ -242,11 +206,6 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
             {
                 successor.Write(item, change.NewId);
             }
-
-            if (after.FindDependency(renamed.PredecessorId, renamed.SuccessorId) is { } dependency)
-            {
-                remembered.AddOrUpdate(dependency, item);
-            }
         }
     }
 
@@ -254,71 +213,42 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
     {
     }
 
-    void IBindingSide.MarkAll() => all = true;
-
     void IBindingSide.ApplyRenames()
     {
     }
 
     void IBindingSide.Apply(SnapshotEditor editor)
     {
-        var scan = membership || all;
-        List<TItem> changed = all ? [.. keys.Keys] : [.. dirty];
-        membership = false;
-        all = false;
-        dirty.Clear();
-        if (!scan && (changed.Count == 0))
+        if (bound.Take() is not { } taken)
         {
             return;
         }
 
-        var current = list ?? [];
-        var positions = new Dictionary<TItem, int>(ReferenceEqualityComparer.Instance);
-        for (var i = 0; i < current.Count; i++)
+        foreach (var key in taken.Removed.Select(bound.KeyOf).Where(x => editor.FindDependency(x) is not null))
         {
-            if (!positions.TryAdd(current[i], i))
-            {
-                throw new GanttException($"The item at {i} in the list of the dependencies appears more than once.");
-            }
+            editor.RemoveDependency(key);
         }
 
-        if (scan)
+        var replaced = new List<GanttDependency>();
+        var added = new List<(TItem Item, int Index, GanttDependency Dependency)>();
+        foreach (var item in taken.Changed)
         {
-            foreach (var (item, key) in keys)
+            var key = bound.KeyOf(item);
+            var index = bound.IndexOf(item);
+            var dependency = ReadDependency(item, index);
+            var exists = editor.FindDependency(key) is not null;
+            if (dependency.Key != key)
             {
-                if (!positions.ContainsKey(item) && (editor.FindDependency(key) is not null))
+                added.Add((item, index, dependency));
+                if (exists)
                 {
                     editor.RemoveDependency(key);
                 }
             }
-        }
-
-        var replaced = new List<GanttDependency>();
-        var added = new List<(TItem Item, GanttDependency Dependency)>();
-        foreach (var item in changed)
-        {
-            if (!keys.TryGetValue(item, out var key) || !positions.TryGetValue(item, out var index))
+            else if (exists)
             {
-                continue;
+                replaced.Add(dependency);
             }
-
-            var dependency = ReadDependency(item, index);
-            if (dependency.Key == key)
-            {
-                if (editor.FindDependency(key) is not null)
-                {
-                    replaced.Add(dependency);
-                }
-
-                continue;
-            }
-
-            if (editor.FindDependency(key) is not null)
-            {
-                editor.RemoveDependency(key);
-            }
-
-            added.Add((item, dependency));
         }
 
         foreach (var dependency in replaced)
@@ -326,150 +256,34 @@ public sealed class GanttDependencyBinding<[DynamicallyAccessedMembers(Dynamical
             editor.ReplaceDependency(dependency);
         }
 
-        foreach (var item in scan ? current.Where(x => !keys.ContainsKey(x)) : [])
-        {
-            added.Add((item, ReadDependency(item, positions[item])));
-        }
-
-        foreach (var (item, dependency) in added)
+        added.AddRange(taken.Arrived.Select(x => (x.Item, x.Index, ReadDependency(x.Item, x.Index))));
+        foreach (var (item, index, dependency) in added)
         {
             editor.AddDependency(dependency);
-            incoming[dependency.Key] = item;
+            incoming[dependency.Key] = (item, index);
         }
     }
 
-    void IBindingSide.EndApply(bool applied)
-    {
-        incoming.Clear();
-        if (!applied)
-        {
-            dirty.Clear();
-            membership = false;
-            all = false;
-        }
-    }
+    void IBindingSide.EndApply(bool applied) => incoming.Clear();
 
     void IBindingSide.Detach()
     {
-        UntrackAll();
+        bound.Detach();
+        items.Clear();
         incoming.Clear();
-        membership = false;
-        all = false;
-        Observe(null);
-        list = null;
-        loadedList = null;
     }
+
+    private static GanttDependency? Find(GanttSnapshot snapshot, GanttDependencyKey key) => snapshot.FindDependency(key.PredecessorId, key.SuccessorId);
 
     private static bool Is(string? value, string id) => String.Equals(value, id, StringComparison.Ordinal);
 
-    private static string Map(string value, GanttIdChange change) => Is(value, change.OldId) ? change.NewId : value;
+    private static string Before(string value, GanttIdChange change) => Is(value, change.NewId) ? change.OldId : value;
 
     private GanttDependencyBinding<TItem> Set<TSlot>(out TSlot? slot, TSlot value)
         where TSlot : class
     {
         slot = value;
         return this;
-    }
-
-    private void Observe(IEnumerable<TItem>? next)
-    {
-        var notifier = next as INotifyCollectionChanged;
-        if (ReferenceEquals(observed, notifier))
-        {
-            return;
-        }
-
-        if (observed is not null)
-        {
-            observed.CollectionChanged -= OnListChanged;
-        }
-
-        observed = notifier;
-        if (observed is not null)
-        {
-            observed.CollectionChanged += OnListChanged;
-        }
-    }
-
-    private void OnListChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (hub.IsWriting)
-        {
-            return;
-        }
-
-        if (e.Action == NotifyCollectionChangedAction.Reset)
-        {
-            hub.RequestReload();
-            return;
-        }
-
-        membership = true;
-        hub.Sync();
-    }
-
-    private void OnItemChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (hub.IsWriting || (sender is not TItem item) || !keys.ContainsKey(item))
-        {
-            return;
-        }
-
-        if (!String.IsNullOrEmpty(e.PropertyName) && !names.Contains(e.PropertyName))
-        {
-            return;
-        }
-
-        dirty.Add(item);
-        hub.Sync();
-    }
-
-    private void Track(TItem item, GanttDependencyKey key)
-    {
-        items[key] = item;
-        if (keys.TryAdd(item, key))
-        {
-            if (item is INotifyPropertyChanged notifier)
-            {
-                notifier.PropertyChanged += OnItemChanged;
-            }
-        }
-        else
-        {
-            keys[item] = key;
-        }
-    }
-
-    private TItem? Untrack(GanttDependencyKey key)
-    {
-        if (!items.Remove(key, out var item))
-        {
-            return null;
-        }
-
-        keys.Remove(item);
-        dirty.Remove(item);
-        if (item is INotifyPropertyChanged notifier)
-        {
-            notifier.PropertyChanged -= OnItemChanged;
-        }
-
-        return item;
-    }
-
-    private void UntrackAll()
-    {
-        foreach (var item in keys.Keys)
-        {
-            if (item is INotifyPropertyChanged notifier)
-            {
-                notifier.PropertyChanged -= OnItemChanged;
-            }
-        }
-
-        items.Clear();
-        keys.Clear();
-        dirty.Clear();
     }
 
     private GanttDependency ReadDependency(TItem item, int index) =>

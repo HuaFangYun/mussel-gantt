@@ -8,23 +8,22 @@ internal sealed class CycleGuard
 
     private readonly int[] sizes;
 
-    public CycleGuard(IReadOnlyDictionary<string, GanttTask> tasks, IReadOnlyDictionary<string, List<string>> children, IEnumerable<GanttDependency> candidates)
+    public CycleGuard(TaskTable tasks, IEnumerable<GanttDependency> candidates)
     {
-        component = new ScheduleGraph(tasks, children, candidates).Components(out sizes);
-        accepted = new ScheduleGraph(tasks, children, []);
+        component = new ScheduleGraph(tasks, candidates).Components(out sizes);
+        accepted = new ScheduleGraph(tasks, []);
     }
 
     public bool TryAccept(GanttDependency dependency)
     {
-        var from = accepted.Out(accepted.Index[dependency.PredecessorId]);
-        var to = accepted.Index[dependency.SuccessorId];
+        var (from, to) = accepted.EdgeOf(dependency);
         var area = component[from];
         if ((component[to] == area) && (sizes[area] > 1) && accepted.Reaches(to, from, component))
         {
             return false;
         }
 
-        accepted.AddEdge(from, to);
+        accepted.Add(from, to);
         return true;
     }
 }

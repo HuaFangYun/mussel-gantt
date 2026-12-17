@@ -12,8 +12,6 @@ public sealed class GanttCriticalPath
 
     public ImmutableArray<GanttDependency> Dependencies { get; init; } = [];
 
-    internal static GanttCriticalPath Empty { get; } = new();
-
     internal GanttSnapshot? Snapshot { get; init; }
 
     internal ImmutableArray<double?> Slack { get; init; } = [];

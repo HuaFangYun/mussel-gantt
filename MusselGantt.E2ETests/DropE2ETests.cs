@@ -296,6 +296,28 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
     }
 
     [Fact]
+    public async Task APenOverATaskTurnsPanningOffThereUntilItLeavesAndAMouseDoesNot()
+    {
+        var sample = await OpenAsync(string.Empty, "server", true);
+        var source = Source(sample, "要件の聞き取り");
+        var box = await SamplePage.RectAsync(source);
+        var x = await TimelineXAsync(sample);
+        var person = await SamplePage.RectAsync(Person(sample, "suzuki"));
+        var session = await sample.Page.Context.NewCDPSessionAsync(sample.Page);
+        const string pans = "e => getComputedStyle(e).touchAction";
+
+        await sample.Page.Mouse.MoveAsync(X(box), Y(box));
+        var mouse = await source.EvaluateAsync<string>(pans);
+        await PenAsync(session, "mouseMoved", X(box), Y(box), 0);
+        var pen = await source.EvaluateAsync<string>(pans);
+        await PenAsync(session, "mouseMoved", x, Y(person), 0);
+
+        Assert.Equal("auto", mouse);
+        Assert.Equal("none", pen);
+        Assert.Equal("auto", await source.EvaluateAsync<string>(pans));
+    }
+
+    [Fact]
     public async Task TheTimelineScrollsForATaskOnlyAfterItHasBeenAwayFromTheEdges()
     {
         var sample = await OpenAsync(string.Empty, "server");

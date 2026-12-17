@@ -60,6 +60,7 @@ const HourBandLimits = [2304, 576, 20, 6, 1.5];
 const Selected = 'mussel-gantt-selected';
 const InputSelector = 'input, textarea, select, button, [contenteditable]:not([contenteditable="false" i])';
 const SvgNamespace = 'http://www.w3.org/2000/svg';
+const XmlNamespace = 'http://www.w3.org/XML/1998/namespace';
 const Permission = { dates: 1, progress: 2, dependencies: 4, other: 8, constraints: 16, all: 31 };
 const ElementKind = { bar: 0, row: 1, dependency: 2, background: 3 };
 const LinkTypeNames = ['FS', 'SS', 'FF', 'SF'];
@@ -7178,6 +7179,11 @@ class GanttView {
             const fonts = options.fonts ? await embedFonts(families, new Map()) : '';
             const width = Number(clone.getAttribute('width'));
             const height = Number(clone.getAttribute('height'));
+            const language = this.root.closest('[lang]')?.getAttribute('lang') ?? '';
+            if (language !== '') {
+                clone.setAttributeNS(XmlNamespace, 'xml:lang', language);
+            }
+
             const defs = clone.querySelector(':scope > defs');
             if (fonts) {
                 const style = svg('style');
@@ -7409,6 +7415,20 @@ class GanttView {
         }
     }
 
+    settleLiveAfter(answer) {
+        const live = this.live;
+        answer.then(() => {
+            if (this.disposed || (this.live !== live)) {
+                return;
+            }
+
+            live.cleanup();
+            this.live = null;
+            this.layout();
+            this.placeIndicators();
+        });
+    }
+
     dragSplitter(e) {
         const splitter = e.target.closest('.mussel-gantt-splitter');
         const start = this.part('table')?.offsetWidth ?? 0;
@@ -7441,7 +7461,7 @@ class GanttView {
             }
 
             this.setLive('--mussel-gantt-table-width', `${width}px`, elements, `${width}px`);
-            this.call('SetTableWidthAsync', width);
+            this.settleLiveAfter(this.call('SetTableWidthAsync', width));
             this.request();
         });
     }
@@ -7467,7 +7487,7 @@ class GanttView {
             }
 
             this.setLive(name, `${width}px`, [this.scroller], `${width}px`);
-            this.call('SetColumnWidthAsync', cell.dataset.col, width);
+            this.settleLiveAfter(this.call('SetColumnWidthAsync', cell.dataset.col, width));
         });
     }
 }
@@ -7494,6 +7514,12 @@ function returnGhost(ghost, source, from) {
     animation.oncancel = remove;
 }
 
+function markPen(e) {
+    if (e.pointerType === 'pen') {
+        e.currentTarget.toggleAttribute('data-pen', e.type === 'pointerenter');
+    }
+}
+
 class DragSource {
     constructor(element) {
         this.element = element;
@@ -7508,6 +7534,8 @@ class DragSource {
         };
         element.addEventListener('pointerdown', this.onDown);
         element.addEventListener('touchmove', this.onTouchMove, { passive: false });
+        element.addEventListener('pointerenter', markPen);
+        element.addEventListener('pointerleave', markPen);
         element.setAttribute('data-attached', '');
     }
 
@@ -7722,6 +7750,9 @@ class DragSource {
         this.stop?.();
         this.element.removeEventListener('pointerdown', this.onDown);
         this.element.removeEventListener('touchmove', this.onTouchMove, { passive: false });
+        this.element.removeEventListener('pointerenter', markPen);
+        this.element.removeEventListener('pointerleave', markPen);
+        this.element.removeAttribute('data-pen');
         this.element.removeAttribute('data-attached');
     }
 }

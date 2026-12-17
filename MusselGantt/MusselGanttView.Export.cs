@@ -336,8 +336,7 @@ public sealed partial class MusselGanttView
         builder.AddAttribute(11, "width", Svg.Number(total));
         builder.AddAttribute(12, "height", Svg.Number(head + body));
         builder.AddAttribute(13, "viewBox", $"0 0 {Svg.Number(total)} {Svg.Number(head + body)}");
-        var critical = ShownCriticalPath();
-        var arrows = new LinkMarkers(kind => kind.Length == 0 ? $"{id}-arrow" : $"{id}-arrow-{kind}", false, critical is not null);
+        var arrows = new LinkMarkers(kind => kind.Length == 0 ? $"{id}-arrow" : $"{id}-arrow-{kind}", false, showCriticalPath);
         AddDefs(builder, arrows);
         builder.OpenElement(14, "rect");
         builder.AddAttribute(15, "class", "mussel-gantt-export-head");
@@ -376,7 +375,7 @@ public sealed partial class MusselGanttView
         builder.AddAttribute(44, "width", Svg.Number(width));
         builder.AddAttribute(45, "height", Svg.Number(body));
         builder.AddAttribute(46, "viewBox", $"{Svg.Number(left)} 0 {Svg.Number(width)} {Svg.Number(body)}");
-        AddChart(builder, new ChartFrame(frame.FirstDay, frame.LastDay, 0, rows - 1, body, arrows, $"{id}-hatch-", null, critical));
+        AddChart(builder, new ChartFrame(frame.FirstDay, frame.LastDay, 0, rows - 1, body, arrows, $"{id}-hatch-", null));
         builder.CloseElement();
         var frameLines = new StringBuilder();
         frameLines.Append("M0 ").Append(Svg.Number(head)).Append('H').Append(Svg.Number(total));

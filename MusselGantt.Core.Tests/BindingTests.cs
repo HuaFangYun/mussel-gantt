@@ -41,7 +41,7 @@ public sealed class BindingTests
         };
         var gantt = new Gantt();
 
-        BindTasks(gantt, plan).Dependencies(static x => x.Links, static d => d.Predecessor(static x => x.From).Successor(static x => x.To));
+        gantt.Bind(plan, static b => ListTasks(b).Dependencies(static x => x.Links, static d => d.Predecessor(static x => x.From).Successor(static x => x.To)));
 
         Assert.Equal((S(Day(11, 2)), F(Day(11, 3))), (plan.Tasks[0].Begin, plan.Tasks[0].End));
         Assert.Equal(S(Day(11, 4)), plan.Tasks[2].Begin);
@@ -135,8 +135,8 @@ public sealed class BindingTests
         var first = new Gantt();
         var second = new Gantt();
 
-        first.Bind(named).Tasks(static x => x.Items, static t => t.Id(static x => x.Key).Start(static x => x.Begin).Finish(static x => x.End));
-        second.Bind(guid).Tasks(static x => x.Items, static t => t.Id(static x => x.Key).Start(static x => x.Begin).Finish(static x => x.End));
+        first.Bind(named, static b => b.Tasks(static x => x.Items, static t => t.Id(static x => x.Key).Start(static x => x.Begin).Finish(static x => x.End)));
+        second.Bind(guid, static b => b.Tasks(static x => x.Items, static t => t.Id(static x => x.Key).Start(static x => x.Begin).Finish(static x => x.End)));
 
         Assert.Equal(16, named.Items[0].Key!.Length);
         Assert.Equal(named.Items[0].Key, first.Snapshot.Tasks[0].Id);
@@ -187,6 +187,98 @@ public sealed class BindingTests
     }
 
     [Fact]
+    public void MovingInAListNotGroupedByParentMovesOnlyTheItem()
+    {
+        var plan = new Plan
+        {
+            Tasks = [Item(1, "g", Nov(2), Nov(3)), Item(2, "h", Nov(4), Nov(5)), Item(3, "a", Nov(2), Nov(3), 1), Item(4, "b", Nov(4), Nov(5), 2), Item(5, "c", Nov(2), Nov(3), 1), Item(6, "d", Nov(4), Nov(5), 2)]
+        };
+        var gantt = new Gantt();
+        BindTasks(gantt, plan);
+
+        gantt.Move("2", null, "1");
+
+        Assert.Equal([2, 1, 3, 4, 5, 6], plan.Tasks.Select(static x => x.Id));
+        gantt.Move("5", "2", "4");
+        Assert.Equal([2, 5, 1, 3, 4, 6], plan.Tasks.Select(static x => x.Id));
+        Assert.Equal(["2", "5", "4", "6", "1", "3"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void SeveralMovesInAnUpdateKeepTheSubtasksUnderTheirGroups()
+    {
+        var plan = new Plan
+        {
+            Tasks = [Item(1, "k", Nov(2), Nov(3)), Item(2, "l", Nov(2), Nov(3)), Item(3, "g", Nov(4), Nov(5)), Item(4, "a", Nov(4), Nov(5), 3), Item(5, "b", Nov(4), Nov(5), 3), Item(6, "c", Nov(4), Nov(5), 3)]
+        };
+        var gantt = new Gantt();
+        BindTasks(gantt, plan);
+
+        using (gantt.BeginUpdate())
+        {
+            gantt.Move("1", "3");
+            gantt.Move("3", null, "2");
+            gantt.Move("5", null);
+            gantt.Add(Task("7", Nov(4), Nov(4), "3"), "6");
+        }
+
+        Assert.Equal(["3", "4", "7", "6", "1", "2", "5"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal([3, 4, 7, 6, 1, 2, 5], plan.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void ASubtaskThatMovesInsideAMovedGroupGoesWithTheGroup()
+    {
+        var plan = new Plan { Tasks = [Item(1, "k", Nov(2), Nov(3)), Item(2, "g", Nov(2), Nov(3)), Item(3, "a", Nov(2), Nov(3), 2), Item(4, "b", Nov(2), Nov(3), 2)] };
+        var gantt = new Gantt();
+        BindTasks(gantt, plan);
+
+        using (gantt.BeginUpdate())
+        {
+            gantt.Move("3", "2");
+            gantt.Move("2", null, "1");
+        }
+
+        Assert.Equal([2, 4, 3, 1], plan.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void ASubtaskMovedAboveItsGroupThatThenMovesUnderItComesBeforeTheGroup()
+    {
+        var plan = new Plan
+        {
+            Tasks = [Item(1, "g", Nov(2), Nov(3)), Item(2, "a", Nov(2), Nov(3), 1), Item(3, "b", Nov(2), Nov(3), 1), Item(4, "c", Nov(2), Nov(3), 3), Item(5, "d", Nov(2), Nov(3), 1), Item(6, "e", Nov(2), Nov(3))]
+        };
+        var gantt = new Gantt();
+        BindTasks(gantt, plan);
+
+        using (gantt.BeginUpdate())
+        {
+            gantt.Move("3", null, "1");
+            gantt.Indent("1");
+        }
+
+        Assert.Equal(["3", "4", "1", "2", "5", "6"], gantt.Snapshot.Tasks.Select(static x => x.Id));
+        Assert.Equal([3, 4, 1, 2, 5, 6], plan.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
+    public void ATaskAddedAfterATaskThatMovesInTheSameUpdateFollowsIt()
+    {
+        var plan = new Plan { Tasks = [Item(1, "g", Nov(2), Nov(3)), Item(2, "h", Nov(4), Nov(5)), Item(3, "a", Nov(4), Nov(5), 2), Item(4, "k", Nov(6), Nov(6))] };
+        var gantt = new Gantt();
+        BindTasks(gantt, plan);
+
+        using (gantt.BeginUpdate())
+        {
+            gantt.Move("4", "1");
+            gantt.Add(Task("5", Nov(9), Nov(9), "1"));
+        }
+
+        Assert.Equal([1, 4, 5, 2, 3], plan.Tasks.Select(static x => x.Id));
+    }
+
+    [Fact]
     public void ATaskMovedUnderAGroupFollowsItsNewParent()
     {
         var plan = new Plan { Tasks = [Item(1, "g", Nov(2), Nov(3)), Item(2, "h", Nov(4), Nov(5)), Item(3, "k", Nov(6), Nov(6))] };
@@ -230,7 +322,7 @@ public sealed class BindingTests
     {
         var plan = new ReadOnlyPlan { Tasks = new ReadOnlyCollection<PlanTask>([Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))]) };
         var gantt = new Gantt();
-        gantt.Bind(plan).Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End));
+        gantt.Bind(plan, static b => b.Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End)));
 
         Assert.Throws<GanttException>(() => gantt.Add(Task("3", Nov(2), Nov(2))));
         Assert.Throws<GanttException>(() => gantt.Delete(["1"]));
@@ -252,8 +344,7 @@ public sealed class BindingTests
         var json = new Gantt().ToJson();
 
         Assert.Throws<InvalidOperationException>(() => gantt.LoadJson(json));
-        Assert.Throws<InvalidOperationException>(() => gantt.Bind(plan));
-        Assert.Throws<InvalidOperationException>(() => binding.Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End)));
+        Assert.Throws<InvalidOperationException>(() => BindTasks(gantt, plan));
         binding.Dispose();
         gantt.LoadJson(json);
         gantt.Add(Task("x", Nov(2), Nov(2)));
@@ -268,7 +359,7 @@ public sealed class BindingTests
 
         using (gantt.BeginUpdate())
         {
-            Assert.Throws<InvalidOperationException>(() => gantt.Bind(new Plan()));
+            Assert.Throws<InvalidOperationException>(() => BindTasks(gantt, new Plan()));
         }
     }
 
@@ -285,26 +376,29 @@ public sealed class BindingTests
 
         Assert.Equal(["x"], gantt.Snapshot.Tasks.Select(static x => x.Id));
 
-        static void Refused(Gantt gantt, params PlanTask[] items)
-        {
-            using var binding = gantt.Bind(new Plan { Tasks = [.. items] });
-            Assert.Throws<GanttException>(() => binding.Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End).Parent(static x => x.ParentId)));
-        }
+        static void Refused(Gantt gantt, params PlanTask[] items) =>
+            Assert.Throws<GanttException>(() => gantt.Bind(new Plan { Tasks = [.. items] }, static b => b.Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End).Parent(static x => x.ParentId))));
     }
 
     [Fact]
     public void MissingOrWrongPropertiesAreReportedWhenBinding()
     {
-        var gantt = new Gantt();
-        var binding = gantt.Bind(new Plan());
+        Refused<InvalidOperationException>(static b => b.Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Start(static x => x.Begin)));
+        Refused<ArgumentException>(static b => b.Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id + 1)));
+        Refused<ArgumentException>(static b => b.Tasks(static x => x.Tasks, static t => t.Name(static x => x.Fixed)));
+        Refused<ArgumentException>(static b => b.Tasks(static x => x.Tasks, static t => t.Progress(static x => x.Small)));
+        Refused<InvalidOperationException>(static b => b.Dependencies(static x => x.Links, static d => d.Predecessor(static x => x.From)));
+        Refused<InvalidOperationException>(static b => b.Resources(static x => x.People, static r => r.Name(static x => x.Name)));
+        Refused<InvalidOperationException>(static b => b.Assignments(static x => x.Assignments, static a => a.Task(static x => x.Task)));
+        Refused<InvalidOperationException>(static b => b.Resources(static x => x.People, static r => r.Id(static x => x.Id)).Resources(static x => x.People, static r => r.Id(static x => x.Id)));
 
-        Assert.Throws<InvalidOperationException>(() => binding.Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id).Start(static x => x.Begin)));
-        Assert.Throws<ArgumentException>(() => binding.Tasks(static x => x.Tasks, static t => t.Id(static x => x.Id + 1)));
-        Assert.Throws<ArgumentException>(() => binding.Tasks(static x => x.Tasks, static t => t.Name(static x => x.Fixed)));
-        Assert.Throws<ArgumentException>(() => binding.Tasks(static x => x.Tasks, static t => t.Progress(static x => x.Small)));
-        Assert.Throws<InvalidOperationException>(() => binding.Dependencies(static x => x.Links, static d => d.Predecessor(static x => x.From)));
-        Assert.Throws<InvalidOperationException>(() => binding.Resources(static x => x.People, static r => r.Name(static x => x.Name)));
-        Assert.Throws<InvalidOperationException>(() => binding.Assignments(static x => x.Assignments, static a => a.Task(static x => x.Task)));
+        static void Refused<TException>(Action<GanttBindingLists<Plan>> lists)
+            where TException : Exception
+        {
+            var gantt = new Gantt();
+            Assert.Throws<TException>(() => gantt.Bind(new Plan(), lists));
+            gantt.LoadJson(gantt.ToJson());
+        }
     }
 
     [Fact]
@@ -351,6 +445,42 @@ public sealed class BindingTests
         gantt.Undo();
         Assert.Contains(first, plan.Assignments);
         Assert.Equal(3, plan.Assignments.Count);
+    }
+
+    [Fact]
+    public void TheAssignmentItemsComeBackAfterAnotherChangeOfTheirTask()
+    {
+        var plan = new Plan
+        {
+            Tasks = [Item(1, "a", Nov(2), Nov(3))],
+            People = [new Person { Id = 10, Name = "Ann" }],
+            Assignments = [new Assignment { Task = 1, PersonId = 10 }]
+        };
+        var assignment = plan.Assignments[0];
+        var gantt = new Gantt();
+        BindAll(gantt, plan);
+
+        gantt.Replace(gantt.Find("1")! with { Name = "b" });
+        gantt.Delete(["1"]);
+        Assert.Empty(plan.Assignments);
+        gantt.Undo();
+
+        Assert.Same(assignment, Assert.Single(plan.Assignments));
+    }
+
+    [Fact]
+    public void ATaskAddedAgainAfterARenameGetsItsOwnItem()
+    {
+        var plan = new Plan { Tasks = [Item(1, "a", Nov(2), Nov(3)), Item(2, "b", Nov(4), Nov(5))] };
+        var gantt = new Gantt();
+        BindTasks(gantt, plan);
+        var task = gantt.Find("1")!;
+        gantt.RenameTask("1", "3");
+
+        gantt.Add(task);
+
+        Assert.Equal([3, 2, 1], plan.Tasks.Select(static x => x.Id));
+        Assert.Equal(["3", "2", "1"], gantt.Snapshot.Tasks.Select(static x => x.Id));
     }
 
     [Fact]
@@ -401,7 +531,16 @@ public sealed class BindingTests
         new() { Id = id, Title = title, Begin = S(begin), End = F(end), ParentId = parent, Order = order };
 
     private static GanttBinding<Plan> BindTasks(Gantt gantt, Plan plan, Func<PlanTask>? create = null, bool order = false) =>
-        gantt.Bind(plan).Tasks(static x => x.Tasks, t =>
+        gantt.Bind(plan, b => ListTasks(b, create, order));
+
+    private static GanttBinding<Plan> BindAll(Gantt gantt, Plan plan) =>
+        gantt.Bind(plan, static b => ListTasks(b)
+            .Resources(static x => x.People, static r => r.Id(static x => x.Id).Name(static x => x.Name).Color(static x => x.Color))
+            .Dependencies(static x => x.Links, static d => d.Predecessor(static x => x.From).Successor(static x => x.To).Type(static x => x.Type).Lag(static x => x.Lag).LagUnit(static x => x.Unit))
+            .Assignments(static x => x.Assignments, static a => a.Task(static x => x.Task).Resource(static x => x.PersonId)));
+
+    private static GanttBindingLists<Plan> ListTasks(GanttBindingLists<Plan> lists, Func<PlanTask>? create = null, bool order = false) =>
+        lists.Tasks(static x => x.Tasks, t =>
         {
             t.Id(static x => x.Id).Name(static x => x.Title).Start(static x => x.Begin).Finish(static x => x.End).Parent(static x => x.ParentId);
             if (order)
@@ -411,12 +550,6 @@ public sealed class BindingTests
 
             t.Create = create;
         });
-
-    private static GanttBinding<Plan> BindAll(Gantt gantt, Plan plan) =>
-        BindTasks(gantt, plan)
-            .Resources(static x => x.People, static r => r.Id(static x => x.Id).Name(static x => x.Name).Color(static x => x.Color))
-            .Dependencies(static x => x.Links, static d => d.Predecessor(static x => x.From).Successor(static x => x.To).Type(static x => x.Type).Lag(static x => x.Lag).LagUnit(static x => x.Unit))
-            .Assignments(static x => x.Assignments, static a => a.Task(static x => x.Task).Resource(static x => x.PersonId));
 
     private sealed class Plan
     {

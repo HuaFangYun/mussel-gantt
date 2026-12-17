@@ -18,7 +18,7 @@ internal readonly record struct LoadItem(double Left, double Width, int Top, int
 
 internal readonly record struct LinkItem(GanttDependency Dependency, LinkData Data);
 
-internal sealed record LinkData(double Low, double High, string Path, bool Bad);
+internal sealed record LinkData(double Low, double High, string Path, bool Bad, bool Critical);
 
 internal static class BlockItems
 {
@@ -322,8 +322,6 @@ internal sealed class GanttLinkBlock : ComponentBase
 
     private TaskPathView? renderedPath;
 
-    private CriticalPathView? renderedCritical;
-
     [Parameter]
     [EditorRequired]
     public IReadOnlyList<LinkItem> Links { get; set; } = default!;
@@ -335,15 +333,11 @@ internal sealed class GanttLinkBlock : ComponentBase
     [Parameter]
     public TaskPathView? Path { get; set; }
 
-    [Parameter]
-    public CriticalPathView? Critical { get; set; }
-
-    public static void Add(RenderTreeBuilder builder, LinkItem item, LinkMarkers markers, TaskPathView? path, CriticalPathView? critical)
+    public static void Add(RenderTreeBuilder builder, LinkItem item, LinkMarkers markers, TaskPathView? path)
     {
         var dependency = item.Dependency;
         var link = item.Data;
-        var onPath = (critical is not null) && critical.Contains(dependency.Key);
-        var look = path?.LookOf(dependency.Key, link.Bad, onPath) ?? TaskPathView.PlainLook(link.Bad, onPath);
+        var look = path?.LookOf(dependency.Key, link.Bad, link.Critical) ?? TaskPathView.PlainLook(link.Bad, link.Critical);
         builder.OpenElement(0, "path");
         builder.SetKey(dependency.Key);
         builder.AddAttribute(1, "class", Classes[(int)look]);
@@ -356,17 +350,16 @@ internal sealed class GanttLinkBlock : ComponentBase
     }
 
     protected override bool ShouldRender() =>
-        !ReferenceEquals(Markers, renderedMarkers) || !ReferenceEquals(Path, renderedPath) || !ReferenceEquals(Critical, renderedCritical) || !BlockItems.Same(renderedLinks, Links);
+        !ReferenceEquals(Markers, renderedMarkers) || !ReferenceEquals(Path, renderedPath) || !BlockItems.Same(renderedLinks, Links);
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
         renderedLinks = Links;
         renderedMarkers = Markers;
         renderedPath = Path;
-        renderedCritical = Critical;
         foreach (var item in Links)
         {
-            Add(builder, item, Markers, Path, Critical);
+            Add(builder, item, Markers, Path);
         }
     }
 }

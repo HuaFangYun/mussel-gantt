@@ -9,7 +9,7 @@ internal static class ResourceLoads
             return default;
         }
 
-        var members = new List<GanttResource>();
+        var members = new List<(GanttResource Resource, bool IsGroup, List<(int Row, int Units)> Tasks)>();
         Collect(snapshot, resource, members);
         Int128 work = 0;
         Int128 capacity = 0;
@@ -21,11 +21,11 @@ internal static class ResourceLoads
             var to = next < end ? next : end;
             Int128 dayWork = 0;
             Int128 dayCapacity = 0;
-            foreach (var member in members)
+            foreach (var (member, group, tasks) in members)
             {
-                var memberWork = WorkOf(snapshot, member.Id, from, to);
+                var memberWork = WorkOf(snapshot, tasks, from, to);
                 dayWork += memberWork;
-                if (snapshot.HasChildResources(member.Id))
+                if (group)
                 {
                     continue;
                 }
@@ -43,26 +43,26 @@ internal static class ResourceLoads
         return new GanttResourceLoad(ToTime(work), ToTime(capacity), overallocated);
     }
 
-    private static void Collect(GanttSnapshot snapshot, GanttResource resource, List<GanttResource> members)
+    private static void Collect(GanttSnapshot snapshot, GanttResource resource, List<(GanttResource Resource, bool IsGroup, List<(int Row, int Units)> Tasks)> members)
     {
         var stack = new Stack<GanttResource>();
         stack.Push(resource);
         while (stack.Count > 0)
         {
             var current = stack.Pop();
-            members.Add(current);
-            var children = snapshot.ChildResourcesOf(current.Id);
-            for (var i = children.Count - 1; i >= 0; i--)
+            var children = snapshot.GetChildResources(current.Id);
+            members.Add((current, !children.IsEmpty, snapshot.AssignedRowsOf(current.Id)));
+            for (var i = children.Length - 1; i >= 0; i--)
             {
                 stack.Push(children[i]);
             }
         }
     }
 
-    private static Int128 WorkOf(GanttSnapshot snapshot, string resourceId, DateTime from, DateTime to)
+    private static Int128 WorkOf(GanttSnapshot snapshot, List<(int Row, int Units)> tasks, DateTime from, DateTime to)
     {
         Int128 total = 0;
-        foreach (var (row, units) in snapshot.AssignedRowsOf(resourceId))
+        foreach (var (row, units) in tasks)
         {
             var task = snapshot.Tasks[row];
             var start = task.Start > from ? task.Start : from;

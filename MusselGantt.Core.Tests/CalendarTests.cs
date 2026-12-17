@@ -144,6 +144,41 @@ public sealed class CalendarTests
         }
     }
 
+    [Fact]
+    public void DaysAndTimesMatchWalkingInAnyCalendar()
+    {
+        GanttWorkingTime[][] times =
+        [
+            [],
+            [new(TimeSpan.Zero, TimeSpan.FromHours(24))],
+            [new(TimeSpan.FromHours(8), TimeSpan.FromHours(12)), new(TimeSpan.FromHours(13), TimeSpan.FromHours(17))],
+            [new(TimeSpan.FromHours(22), TimeSpan.FromHours(24))]
+        ];
+        for (var seed = 1; seed <= 60; seed++)
+        {
+            var random = new RandomEdits(seed);
+            var work = WorkCalendar.For(new GanttCalendar
+            {
+                WorkingTimes = [.. random.Pick(times)],
+                WeekDays = random.Next(3) == 0 ? [] : [.. Enum.GetValues<DayOfWeek>().Where(_ => random.Next(2) == 0).Select(x => new GanttCalendarWeekDay { Day = x, WorkingTimes = [.. random.Pick(times)] })],
+                Days = [.. Enumerable.Range(14, 60).Where(_ => random.Next(4) == 0).Select(x => new GanttCalendarDay { Date = Nov(1).AddDays(x), Kind = random.Pick(Enum.GetValues<GanttDayKind>()), WorkingTimes = [.. random.Pick(times)] })]
+            });
+            DateOnly[] walked = [.. Enumerable.Range(0, 90).Select(static x => Nov(1).AddDays(x)).Where(work.IsWorking)];
+            for (var i = 0; i < walked.Length; i++)
+            {
+                Assert.Equal(walked[i], work.Add(Nov(1).AddDays(-1), i + 1));
+            }
+
+            var first = At(Nov(1), 0);
+            DateTime[] hours = [.. Enumerable.Range(0, 90 * 24).Select(x => first.AddHours(x)).Where(x => work.WorkingTimesOf(DateOnly.FromDateTime(x)).Any(y => (y.Start <= x.TimeOfDay) && (x.TimeOfDay < y.End)))];
+            for (var i = 0; i < hours.Length; i++)
+            {
+                Assert.Equal(hours[i], work.AddTime(first, i * TimeSpan.TicksPerHour, TimeSide.Start));
+                Assert.Equal(hours[i].AddHours(1), work.AddTime(first, (i + 1) * TimeSpan.TicksPerHour, TimeSide.Finish));
+            }
+        }
+    }
+
     private static DateOnly Walk(GanttSnapshot snapshot, DateOnly from, int count)
     {
         if (count == 0)

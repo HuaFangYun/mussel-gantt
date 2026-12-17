@@ -60,6 +60,11 @@ public sealed partial class MusselGanttView
         dayWidth = ClampDayWidth(width);
         firstDate = DayAt(originDay, firstDay);
         lastDate = DayAt(originDay, lastDay);
+        if (IsBound(DayWidthChanged, nameof(DayWidth)))
+        {
+            dayWidthParameter = dayWidth;
+        }
+
         StateHasChanged();
         await NotifyAsync(DayWidthChanged, dayWidth).ConfigureAwait(true);
         return Math.Round(dayWidth, 2);
@@ -68,6 +73,11 @@ public sealed partial class MusselGanttView
     internal async Task OnTableWidthAsync(double width)
     {
         tableWidth = Math.Max(MinTableWidth, width);
+        if (IsBound(TableWidthChanged, nameof(TableWidth)))
+        {
+            tableWidthParameter = tableWidth;
+        }
+
         StateHasChanged();
         await NotifyAsync(TableWidthChanged, tableWidth).ConfigureAwait(true);
     }
@@ -96,7 +106,7 @@ public sealed partial class MusselGanttView
 
         columns = list;
         StateHasChanged();
-        await NotifyAsync(ColumnsChanged, columns).ConfigureAwait(true);
+        await NotifyColumnsAsync().ConfigureAwait(true);
     }
 
     internal async Task OnToggleAsync(string id)
@@ -109,7 +119,7 @@ public sealed partial class MusselGanttView
         var removed = collapsed.Remove(id);
         collapsed = ReferenceEquals(removed, collapsed) ? collapsed.Add(id) : removed;
         StateHasChanged();
-        await NotifyAsync(CollapsedIdsChanged, collapsed).ConfigureAwait(true);
+        await NotifyCollapsedAsync().ConfigureAwait(true);
     }
 
     internal async Task OnToggleResourceAsync(string id)
@@ -122,7 +132,7 @@ public sealed partial class MusselGanttView
         var removed = collapsedResources.Remove(id);
         collapsedResources = ReferenceEquals(removed, collapsedResources) ? collapsedResources.Add(id) : removed;
         StateHasChanged();
-        await NotifyAsync(CollapsedResourceIdsChanged, collapsedResources).ConfigureAwait(true);
+        await NotifyCollapsedResourcesAsync().ConfigureAwait(true);
     }
 
     internal async Task OnScrolledAsync(int originDay, double leftDay, double top)
@@ -136,6 +146,11 @@ public sealed partial class MusselGanttView
         }
 
         reportedPosition = position;
+        if (IsBound(ScrollPositionChanged, nameof(ScrollPosition)))
+        {
+            positionParameter = position;
+        }
+
         await NotifyAsync(ScrollPositionChanged, position).ConfigureAwait(true);
     }
 
@@ -454,6 +469,36 @@ public sealed partial class MusselGanttView
         {
             await callback.InvokeAsync(value).ConfigureAwait(true);
         }
+    }
+
+    private Task NotifyColumnsAsync()
+    {
+        if (IsBound(ColumnsChanged, nameof(Columns)))
+        {
+            columnsParameter = columns;
+        }
+
+        return NotifyAsync(ColumnsChanged, columns);
+    }
+
+    private Task NotifyCollapsedAsync()
+    {
+        if (IsBound(CollapsedIdsChanged, nameof(CollapsedIds)))
+        {
+            collapsedParameter = collapsed;
+        }
+
+        return NotifyAsync(CollapsedIdsChanged, collapsed);
+    }
+
+    private Task NotifyCollapsedResourcesAsync()
+    {
+        if (IsBound(CollapsedResourceIdsChanged, nameof(CollapsedResourceIds)))
+        {
+            collapsedResourcesParameter = collapsedResources;
+        }
+
+        return NotifyAsync(CollapsedResourceIdsChanged, collapsedResources);
     }
 
     private Task ReleaseAsync()

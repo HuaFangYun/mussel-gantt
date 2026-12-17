@@ -4,61 +4,38 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
-internal sealed class SnapshotEditor
+internal sealed class SnapshotEditor : IElementReader
 {
     private const GanttChangeParts PushParts =
         GanttChangeParts.Dates | GanttChangeParts.Progress | GanttChangeParts.Mode | GanttChangeParts.Kind | GanttChangeParts.Parent | GanttChangeParts.Constraint | GanttChangeParts.Calendar;
 
-    private readonly Dictionary<string, GanttTask> tasks;
+    private readonly SnapshotDraft draft;
 
-    private readonly Dictionary<string, List<string>> children = new(StringComparer.Ordinal);
+    private readonly HashSet<int> pushFrom = [];
 
-    private readonly List<string> roots = [];
+    private readonly HashSet<int> regroup = [];
 
-    private readonly List<GanttDependency> dependencies;
+    private readonly HashSet<int> pushed = [];
 
-    private readonly Dictionary<GanttDependencyKey, GanttDependency> dependencyByKey;
+    private readonly Dictionary<int, (GanttTask Original, GanttTask Written)> written = [];
 
-    private readonly List<GanttResource> resources;
+    private readonly HashSet<int> compacted = [];
 
-    private readonly Dictionary<string, GanttResource> resourceById;
-
-    private Dictionary<string, int>? resourcePositions;
-
-    private readonly HashSet<string> pushFrom = new(StringComparer.Ordinal);
-
-    private readonly HashSet<string> regroup = new(StringComparer.Ordinal);
-
-    private readonly HashSet<string> pushed = new(StringComparer.Ordinal);
-
-    private readonly Dictionary<string, (GanttTask Original, GanttTask Written)> written = new(StringComparer.Ordinal);
-
-    private readonly HashSet<string> compacted = new(StringComparer.Ordinal);
-
-    private readonly HashSet<string> taken = new(StringComparer.Ordinal);
+    private readonly HashSet<int> taken = [];
 
     private readonly JsonTypeInfo? dataType;
-
-    private DateTime? statusDate;
 
     private bool pushAll;
 
     public SnapshotEditor(GanttSnapshot source, JsonTypeInfo? dataType)
+        : this(new SnapshotDraft(source), dataType)
     {
-        this.dataType = dataType;
-        tasks = new Dictionary<string, GanttTask>(source.Tasks.Length, StringComparer.Ordinal);
-        foreach (var task in source.Tasks)
-        {
-            tasks[task.Id] = task;
-            ChildrenOf(task.ParentId).Add(task.Id);
-        }
+    }
 
-        dependencies = [.. source.Dependencies];
-        dependencyByKey = dependencies.ToDictionary(static x => x.Key);
-        resources = [.. source.Resources];
-        resourceById = resources.ToDictionary(static x => x.Id, StringComparer.Ordinal);
-        Calendars = source.CalendarIndex;
-        statusDate = source.StatusDate;
+    public SnapshotEditor(SnapshotDraft draft, JsonTypeInfo? dataType)
+    {
+        this.draft = draft;
+        this.dataType = dataType;
     }
 
     public ChangeSet Changes { get; } = new();
@@ -67,21 +44,29 @@ internal sealed class SnapshotEditor
 
     public WorkCalendar Work => Calendars.ProjectWork;
 
-    public CalendarIndex Calendars { get; private set; }
+    public CalendarIndex Calendars => draft.Calendars;
 
-    public WorkCalendar WorkOf(GanttTask task, bool group) => Calendars.WorkOf(task, group, resourceById);
+    private TaskTable Tasks => draft.Tasks;
 
-    public GanttTask? Find(string id) => tasks.GetValueOrDefault(id);
+    public static bool IsFinishBound(GanttDependencyType type) => type is GanttDependencyType.FinishToFinish or GanttDependencyType.StartToFinish;
 
-    public bool HasResource(string id) => resourceById.ContainsKey(id);
+    public WorkCalendar WorkOf(GanttTask task, bool group) => Calendars.WorkOf(task, group, draft.Resources.ById);
 
-    public GanttResource? FindResource(string id) => resourceById.GetValueOrDefault(id);
+    public GanttTask? Find(string id) => draft.Find(id);
 
-    public GanttDependency? FindDependency(GanttDependencyKey key) => dependencyByKey.GetValueOrDefault(key);
+    public bool HasResource(string id) => draft.Resources.Contains(id);
 
-    public bool IsGroup(string id) => children.TryGetValue(id, out var list) && (list.Count > 0);
+    public GanttResource? FindResource(string id) => draft.FindResource(id);
 
-    public IReadOnlyList<string> ChildIds(string? parentId) => ChildrenOf(parentId);
+    public GanttDependency? FindDependency(GanttDependencyKey key) => Tasks.LinkOf(key)?.Dependency;
+
+    public bool IsGroup(string id) => Tasks.Find(id) is { IsGroup: true };
+
+    public IReadOnlyList<string> ChildIds(string? parentId)
+    {
+        var parent = parentId is null ? TaskTable.Root : Tasks.SlotOf(parentId);
+        return parent < 0 ? [] : [.. Tasks[parent].Children.Items.ToArray().Select(IdOf)];
+    }
 
     public void AddTask(GanttTask task, string? beforeId)
     {
@@ -91,45 +76,50 @@ internal sealed class SnapshotEditor
             throw new GanttException("The ID of a task is empty.");
         }
 
-        if (tasks.ContainsKey(task.Id))
+        if (Find(task.Id) is not null)
         {
             throw new GanttException($"The task '{task.Id}' already exists.");
         }
 
+        var parent = TaskTable.Root;
         if (task.ParentId is { } parentId)
         {
-            var parent = Require(parentId);
-            if (parent.Kind == GanttTaskKind.Milestone)
+            parent = Require(parentId);
+            if (Tasks[parent].Task.Kind == GanttTaskKind.Milestone)
             {
                 throw MilestoneParent(parentId);
             }
 
-            if (dependencies.Any(x => String.Equals(x.SuccessorId, parentId, StringComparison.Ordinal) && IsFinishBound(x.Type)))
+            if (FinishBound(parent) is not null)
             {
                 throw GroupSuccessor(parentId);
             }
         }
 
         CheckTask(task, false);
-        var siblings = ChildrenOf(task.ParentId);
-        siblings.Insert(PositionOf(siblings, beforeId), task.Id);
-        tasks[task.Id] = task;
+        var index = beforeId is null ? Tasks[parent].Children.Count : IndexIn(parent, beforeId);
+        if (index < 0)
+        {
+            throw new GanttException($"The task '{beforeId}' is not a sibling of the new task.");
+        }
+
+        pushFrom.Add(draft.Add(task, parent, index));
         Changes.Tasks.MarkAdded(task.Id);
         Changes.Targets.Add(task.Id);
-        pushFrom.Add(task.Id);
     }
 
     public void TakeTask(GanttTask task)
     {
         AddTask(task, null);
-        taken.Add(task.Id);
+        taken.Add(Tasks.SlotOf(task.Id));
     }
 
     public void ReplaceTask(GanttTask task)
     {
         task = Normalize(task);
-        var original = Require(task.Id);
-        var group = IsGroup(task.Id);
+        var slot = Require(task.Id);
+        var original = Tasks[slot].Task;
+        var group = Tasks[slot].IsGroup;
         if (group && ((task.Start != original.Start) || (task.Finish != original.Finish) || (task.Progress != original.Progress)))
         {
             throw GroupValues(task.Id);
@@ -160,80 +150,90 @@ internal sealed class SnapshotEditor
 
         if (!group && ((parts & GanttChangeParts.Dates) != GanttChangeParts.None))
         {
-            Remember(original, task);
+            Remember(slot, original, task);
         }
 
-        var before = WorkOf(original);
-        tasks[task.Id] = task;
+        var before = WorkOf(original, group);
+        draft.Write(slot, task, parts);
         Changes.Tasks.MarkUpdated(task.Id, parts);
         Changes.Targets.Add(task.Id);
         if ((parts & PushParts) != GanttChangeParts.None)
         {
-            pushFrom.Add(task.Id);
+            pushFrom.Add(slot);
         }
 
-        if (((parts & (GanttChangeParts.Calendar | GanttChangeParts.Assignments)) != GanttChangeParts.None) && ((parts & GanttChangeParts.Dates) == GanttChangeParts.None) && !taken.Contains(task.Id))
+        if (((parts & (GanttChangeParts.Calendar | GanttChangeParts.Assignments)) != GanttChangeParts.None) && ((parts & GanttChangeParts.Dates) == GanttChangeParts.None) && !taken.Contains(slot))
         {
-            Recount(task, before);
+            Recount(slot, before);
+        }
+    }
+
+    public void RestoreTask(GanttTask task)
+    {
+        var slot = Require(task.Id);
+        if (ReferenceEquals(Tasks[slot].Task, task))
+        {
+            return;
+        }
+
+        CheckTask(task, Tasks[slot].IsGroup);
+        var parts = SnapshotContent.PartsOf(Tasks[slot].Task, task);
+        draft.Write(slot, task, parts);
+        if (parts != GanttChangeParts.None)
+        {
+            Changes.Tasks.MarkUpdated(task.Id, parts);
+            (Tasks[slot].IsGroup ? regroup : pushFrom).Add(slot);
         }
     }
 
     public void DeleteTasks(IEnumerable<string> ids)
     {
-        var removed = new HashSet<string>(StringComparer.Ordinal);
-        var order = new List<string>();
+        var removed = new HashSet<int>();
+        var order = new List<int>();
         foreach (var id in ids)
         {
-            Require(id);
+            var slot = Require(id);
             Changes.Targets.Add(id);
-            if (removed.Add(id))
+            if (removed.Add(slot))
             {
-                order.Add(id);
-                foreach (var descendant in DescendantsOf(id))
-                {
-                    if (removed.Add(descendant))
-                    {
-                        order.Add(descendant);
-                    }
-                }
+                order.Add(slot);
+                order.AddRange(DescendantsOf(slot).Where(removed.Add));
             }
         }
 
-        foreach (var id in order)
+        var links = new HashSet<GanttLink>();
+        foreach (var slot in order)
         {
-            var parentId = tasks[id].ParentId;
-            if ((parentId is null) || !removed.Contains(parentId))
+            Changes.Tasks.MarkDeleted(IdOf(slot));
+            links.UnionWith(Tasks[slot].Incoming.Items.ToArray());
+            links.UnionWith(Tasks[slot].Outgoing.Items.ToArray());
+        }
+
+        foreach (var link in links.OrderBy(static x => x.Order))
+        {
+            draft.RemoveLink(link);
+            Changes.Dependencies.MarkDeleted(link.Dependency.Key);
+            if (!removed.Contains(link.To))
             {
-                ChildrenOf(parentId).Remove(id);
-                if (parentId is not null)
-                {
-                    regroup.Add(parentId);
-                }
+                pushFrom.Add(link.To);
             }
         }
 
-        foreach (var id in order)
+        foreach (var slot in order)
         {
-            tasks.Remove(id);
-            children.Remove(id);
-            Changes.Tasks.MarkDeleted(id);
-        }
-
-        foreach (var dependency in dependencies.Where(x => removed.Contains(x.PredecessorId) || removed.Contains(x.SuccessorId)).ToArray())
-        {
-            dependencies.Remove(dependency);
-            dependencyByKey.Remove(dependency.Key);
-            Changes.Dependencies.MarkDeleted(dependency.Key);
-            if (!removed.Contains(dependency.SuccessorId))
+            if ((Tasks.At(slot) is not { Parent: var parent }) || removed.Contains(parent))
             {
-                pushFrom.Add(dependency.SuccessorId);
+                continue;
             }
+
+            draft.Remove(slot);
+            regroup.Add(parent);
         }
     }
 
     public void MoveTask(string id, string? parentId, string? beforeId)
     {
-        var original = Require(id);
+        var original = Tasks[Require(id)].Task;
         if (!Relocate(id, parentId, beforeId))
         {
             return;
@@ -244,109 +244,103 @@ internal sealed class SnapshotEditor
         Changes.Targets.Add(id);
     }
 
-    public void MoveTasks(IReadOnlyList<string> ids, string? parentId, string? beforeId)
+    public void MoveTasks(IReadOnlyList<string> ids, string? parentId, string? beforeId) => MoveTasks(ids.Select(x => (x, parentId, beforeId)));
+
+    public void MoveTasks(IEnumerable<(string Id, string? ParentId, string? BeforeId)> moves)
     {
-        var moved = new List<(GanttTask Task, int Index)>(ids.Count);
+        var saved = draft.Save();
+        var moved = new List<(int Slot, int OldParent)>();
         try
         {
-            foreach (var id in ids)
+            foreach (var (id, parentId, beforeId) in moves)
             {
-                var original = Require(id);
-                var index = ChildrenOf(original.ParentId).IndexOf(id);
+                var slot = Require(id);
+                var oldParent = Tasks[slot].Parent;
                 if (Relocate(id, parentId, beforeId, false))
                 {
-                    moved.Add((original, index));
+                    moved.Add((slot, oldParent));
                 }
             }
 
-            if (moved.Exists(x => !String.Equals(x.Task.ParentId, parentId, StringComparison.Ordinal)))
-            {
-                CheckFamily();
-            }
+            CheckMoved([.. moved.Where(x => Tasks[x.Slot].Parent != x.OldParent).Select(static x => x.Slot)]);
         }
         catch (GanttException)
         {
-            for (var i = moved.Count - 1; i >= 0; i--)
-            {
-                var (task, index) = moved[i];
-                ChildrenOf(parentId).Remove(task.Id);
-                ChildrenOf(task.ParentId).Insert(index, task.Id);
-                tasks[task.Id] = task;
-            }
-
+            draft.Restore(saved);
             throw;
         }
 
-        foreach (var (task, _) in moved)
+        foreach (var (slot, oldParent) in moved)
         {
-            var parentChanged = !String.Equals(task.ParentId, parentId, StringComparison.Ordinal);
+            var parentChanged = Tasks[slot].Parent != oldParent;
             if (parentChanged)
             {
-                MarkParentChange(task.Id, task.ParentId);
+                MarkParentChange(slot, oldParent);
             }
 
-            Changes.Tasks.MarkUpdated(task.Id, parentChanged ? GanttChangeParts.Parent | GanttChangeParts.Order : GanttChangeParts.Order);
-            Changes.Targets.Add(task.Id);
+            Changes.Tasks.MarkUpdated(IdOf(slot), parentChanged ? GanttChangeParts.Parent | GanttChangeParts.Order : GanttChangeParts.Order);
+            Changes.Targets.Add(IdOf(slot));
         }
     }
 
     public void Indent(string id)
     {
-        var task = Require(id);
-        var siblings = ChildrenOf(task.ParentId);
-        var index = siblings.IndexOf(id);
+        var slot = Require(id);
+        var siblings = Tasks[Tasks[slot].Parent].Children;
+        var index = siblings.Items.IndexOf(slot);
         if (index <= 0)
         {
             throw new GanttException($"The task '{id}' has no sibling above it.");
         }
 
-        MoveTask(id, siblings[index - 1], null);
+        MoveTask(id, IdOf(siblings[index - 1]), null);
     }
 
     public void Outdent(string id)
     {
-        var task = Require(id);
-        if (task.ParentId is not { } parentId)
+        var slot = Require(id);
+        var parent = Tasks[slot].Parent;
+        if (parent == TaskTable.Root)
         {
             throw new GanttException($"The task '{id}' is at the top level.");
         }
 
-        var parent = tasks[parentId];
-        var siblings = ChildrenOf(parentId);
-        var following = siblings.Skip(siblings.IndexOf(id) + 1).ToArray();
-        var outer = ChildrenOf(parent.ParentId);
-        var parentIndex = outer.IndexOf(parentId);
-        MoveTask(id, parent.ParentId, parentIndex + 1 < outer.Count ? outer[parentIndex + 1] : null);
-        foreach (var next in following)
+        var siblings = Tasks[parent].Children.Items;
+        var outer = Tasks[Tasks[parent].Parent].Children;
+        var next = outer.Items.IndexOf(parent) + 1;
+        var moves = new List<(string Id, string? ParentId, string? BeforeId)> { (id, Tasks[parent].Task.ParentId, next < outer.Count ? IdOf(outer[next]) : null) };
+        foreach (var following in siblings[(siblings.IndexOf(slot) + 1)..])
         {
-            MoveTask(next, id, null);
+            moves.Add((IdOf(following), id, null));
         }
+
+        MoveTasks(moves);
     }
 
     public void MoveUp(string id)
     {
-        var task = Require(id);
-        var siblings = ChildrenOf(task.ParentId);
-        var index = siblings.IndexOf(id);
+        var slot = Require(id);
+        var siblings = Tasks[Tasks[slot].Parent].Children;
+        var index = siblings.Items.IndexOf(slot);
         if (index <= 0)
         {
             throw new GanttException($"The task '{id}' is the first of its siblings.");
         }
 
-        MoveTask(id, task.ParentId, siblings[index - 1]);
+        MoveTask(id, Tasks[slot].Task.ParentId, IdOf(siblings[index - 1]));
     }
 
     public void MoveDown(string id)
     {
-        var task = Require(id);
-        var siblings = ChildrenOf(task.ParentId);
-        var index = siblings.IndexOf(id);
+        var slot = Require(id);
+        var siblings = Tasks[Tasks[slot].Parent].Children;
+        var index = siblings.Items.IndexOf(slot);
         if (index >= siblings.Count - 1)
         {
             throw new GanttException($"The task '{id}' is the last of its siblings.");
         }
 
-        MoveTask(id, task.ParentId, index + 2 < siblings.Count ? siblings[index + 2] : null);
+        MoveTask(id, Tasks[slot].Task.ParentId, index + 2 < siblings.Count ? IdOf(siblings[index + 2]) : null);
     }
 
     public void SetStart(string id, DateTime start)
@@ -381,7 +375,7 @@ internal sealed class SnapshotEditor
         }
 
         var task = RequireLeaf(id);
-        var start = StartOfTask(task);
+        var start = StartOf(task);
         WriteTask(
             task,
             duration == 0
@@ -397,7 +391,7 @@ internal sealed class SnapshotEditor
         }
 
         var task = RequireLeaf(id);
-        var start = StartOfTask(task);
+        var start = StartOf(task);
         WriteTask(
             task,
             time == TimeSpan.Zero
@@ -423,73 +417,57 @@ internal sealed class SnapshotEditor
         WriteTask(task, task with { Progress = progress });
     }
 
-    public void AddDependency(GanttDependency dependency)
+    public void AddDependency(GanttDependency dependency, long? order = null)
     {
         CheckDependency(dependency);
         var key = dependency.Key;
-        if (dependencyByKey.ContainsKey(key) || dependencyByKey.ContainsKey(new GanttDependencyKey(key.SuccessorId, key.PredecessorId)))
+        if ((FindDependency(key) is not null) || (FindDependency(new GanttDependencyKey(key.SuccessorId, key.PredecessorId)) is not null))
         {
             throw new GanttException($"A dependency between '{key.PredecessorId}' and '{key.SuccessorId}' already exists.");
         }
 
-        var graph = new ScheduleGraph(tasks, children, dependencies);
-        if (graph.Reaches(graph.Index[key.SuccessorId], graph.Out(graph.Index[key.PredecessorId])))
+        if (!draft.AddLink(dependency, order))
         {
             throw Cycle();
         }
 
-        dependencies.Add(dependency);
-        dependencyByKey[key] = dependency;
-        Changes.Dependencies.MarkAdded(key);
-        pushFrom.Add(key.SuccessorId);
+        MarkAdded(dependency);
     }
 
-    public CycleGuard CreateCycleGuard(IEnumerable<GanttDependency> candidates) => new(tasks, children, candidates);
+    public CycleGuard CreateCycleGuard(IEnumerable<GanttDependency> candidates) => new(Tasks, candidates);
 
     public void AddCheckedDependency(GanttDependency dependency)
     {
-        dependencies.Add(dependency);
-        dependencyByKey[dependency.Key] = dependency;
-        Changes.Dependencies.MarkAdded(dependency.Key);
-        pushFrom.Add(dependency.SuccessorId);
+        draft.AddCheckedLink(dependency);
+        MarkAdded(dependency);
     }
 
     public void RemoveDependency(GanttDependencyKey key)
     {
-        if (!dependencyByKey.Remove(key, out var dependency))
-        {
-            throw MissingDependency(key);
-        }
-
-        dependencies.Remove(dependency);
+        var link = Tasks.LinkOf(key) ?? throw MissingDependency(key);
+        draft.RemoveLink(link);
         Changes.Dependencies.MarkDeleted(key);
-        pushFrom.Add(key.SuccessorId);
+        pushFrom.Add(link.To);
     }
 
     public void ReplaceDependency(GanttDependency dependency)
     {
-        var key = dependency.Key;
-        if (!dependencyByKey.TryGetValue(key, out var original))
-        {
-            throw MissingDependency(key);
-        }
-
+        var link = Tasks.LinkOf(dependency.Key) ?? throw MissingDependency(dependency.Key);
         CheckDependency(dependency);
-        var parts = SnapshotContent.PartsOf(original, dependency);
+        var parts = SnapshotContent.PartsOf(link.Dependency, dependency);
         if (parts == GanttChangeParts.None)
         {
             return;
         }
 
-        dependencies[dependencies.IndexOf(original)] = dependency;
-        dependencyByKey[key] = dependency;
-        Changes.Dependencies.MarkUpdated(key, parts);
-        pushFrom.Add(key.SuccessorId);
+        draft.ReplaceLink(link, dependency);
+        Changes.Dependencies.MarkUpdated(dependency.Key, parts);
+        pushFrom.Add(link.To);
     }
 
     public void SetPredecessors(string successorId, IEnumerable<GanttDependency> items)
     {
-        Require(successorId);
+        var slot = Require(successorId);
         var list = items.ToArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var dependency in list)
@@ -505,14 +483,17 @@ internal sealed class SnapshotEditor
             }
         }
 
-        foreach (var dependency in dependencies.Where(x => String.Equals(x.SuccessorId, successorId, StringComparison.Ordinal) && !seen.Contains(x.PredecessorId)).ToArray())
+        foreach (var link in Tasks[slot].Incoming.Items.ToArray())
         {
-            RemoveDependency(dependency.Key);
+            if (!seen.Contains(link.Dependency.PredecessorId))
+            {
+                RemoveDependency(link.Dependency.Key);
+            }
         }
 
         foreach (var dependency in list)
         {
-            if (dependencyByKey.ContainsKey(dependency.Key))
+            if (FindDependency(dependency.Key) is not null)
             {
                 ReplaceDependency(dependency);
             }
@@ -530,31 +511,27 @@ internal sealed class SnapshotEditor
             throw new GanttException("The ID of a resource is empty.");
         }
 
-        if (resourceById.ContainsKey(resource.Id))
+        if (HasResource(resource.Id))
         {
             throw new GanttException($"The resource '{resource.Id}' already exists.");
         }
 
         CheckResource(resource);
         CheckParents([resource]);
-        var position = beforeId is null ? resources.Count : resources.FindIndex(x => String.Equals(x.Id, beforeId, StringComparison.Ordinal));
+        var position = beforeId is null ? draft.Resources.Count : draft.Resources.PositionOf(beforeId);
         if (position < 0)
         {
             throw new GanttException($"The resource '{beforeId}' does not exist.");
         }
 
-        if (position == resources.Count)
-        {
-            resourcePositions?.Add(resource.Id, position);
-        }
-        else
-        {
-            resourcePositions = null;
-        }
-
-        resources.Insert(position, resource);
-        resourceById[resource.Id] = resource;
+        draft.EditResources().Insert(position, resource);
         Changes.Resources.MarkAdded(resource.Id);
+    }
+
+    public void MoveResource(string id, string? beforeId)
+    {
+        draft.EditResources().Move(id, beforeId);
+        Changes.Resources.MarkUpdated(id, GanttChangeParts.Order);
     }
 
     public void DeleteResources(IEnumerable<string> ids)
@@ -562,12 +539,12 @@ internal sealed class SnapshotEditor
         var removed = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in ids)
         {
-            if (!resourceById.ContainsKey(id))
-            {
-                throw MissingResource(id);
-            }
+            removed.Add(HasResource(id) ? id : throw MissingResource(id));
+        }
 
-            removed.Add(id);
+        if (removed.Count == 0)
+        {
+            return;
         }
 
         foreach (var id in removed)
@@ -575,35 +552,27 @@ internal sealed class SnapshotEditor
             Changes.Resources.MarkDeleted(id);
         }
 
-        var affected = tasks.Values.Where(x => x.Assignments.Any(a => removed.Contains(a.ResourceId))).Select(x => (Task: x, Work: WorkOf(x))).ToArray();
-        var adopted = resources.Where(x => !removed.Contains(x.Id) && (x.ParentId is { } parentId) && removed.Contains(parentId)).ToArray();
-        foreach (var child in adopted)
+        var affected = AssignedTo(removed.Contains);
+        var table = draft.EditResources();
+        foreach (var child in table.Items.Where(x => !removed.Contains(x.Id) && (x.ParentId is { } parentId) && removed.Contains(parentId)))
         {
             var parentId = child.ParentId;
             while ((parentId is not null) && removed.Contains(parentId))
             {
-                parentId = resourceById[parentId].ParentId;
+                parentId = table.Find(parentId)!.ParentId;
             }
 
-            var updated = child with { ParentId = parentId };
-            resources[PositionOf(child.Id)] = updated;
-            resourceById[child.Id] = updated;
+            table.Replace(child with { ParentId = parentId });
             Changes.Resources.MarkUpdated(child.Id, GanttChangeParts.Parent);
         }
 
-        foreach (var id in removed)
+        table.Remove(removed);
+        foreach (var (slot, before) in affected)
         {
-            resourceById.Remove(id);
-        }
-
-        resources.RemoveAll(x => removed.Contains(x.Id));
-        resourcePositions = null;
-        foreach (var (task, before) in affected)
-        {
-            var updated = task with { Assignments = [.. task.Assignments.Where(x => !removed.Contains(x.ResourceId))] };
-            tasks[task.Id] = updated;
+            var task = Tasks[slot].Task;
+            draft.Write(slot, task with { Assignments = [.. task.Assignments.Where(x => !removed.Contains(x.ResourceId))] }, GanttChangeParts.Assignments);
             Changes.Tasks.MarkUpdated(task.Id, GanttChangeParts.Assignments);
-            Recount(updated, before);
+            Recount(slot, before);
         }
     }
 
@@ -613,7 +582,7 @@ internal sealed class SnapshotEditor
     {
         foreach (var resource in list)
         {
-            if (!resourceById.ContainsKey(resource.Id))
+            if (!HasResource(resource.Id))
             {
                 throw MissingResource(resource.Id);
             }
@@ -624,22 +593,19 @@ internal sealed class SnapshotEditor
         CheckParents(list);
         foreach (var resource in list)
         {
-            var original = resourceById[resource.Id];
-            var parts = SnapshotContent.PartsOf(original, resource);
+            var parts = SnapshotContent.PartsOf(FindResource(resource.Id)!, resource);
             if (parts == GanttChangeParts.None)
             {
                 continue;
             }
 
-            var affected = (parts & GanttChangeParts.Calendar) != GanttChangeParts.None
-                ? tasks.Values.Where(x => x.Assignments.Any(a => String.Equals(a.ResourceId, resource.Id, StringComparison.Ordinal))).Select(x => (Task: x, Work: WorkOf(x))).ToArray()
-                : [];
-            resources[PositionOf(resource.Id)] = resource;
-            resourceById[resource.Id] = resource;
+            var affected = (parts & GanttChangeParts.Calendar) != GanttChangeParts.None ? AssignedTo(x => String.Equals(x, resource.Id, StringComparison.Ordinal)) : [];
+            draft.EditResources().Replace(resource);
             Changes.Resources.MarkUpdated(resource.Id, parts);
-            foreach (var (task, before) in affected)
+            foreach (var (slot, before) in affected)
             {
-                Recount(task, before);
+                draft.Refresh(slot);
+                Recount(slot, before);
             }
         }
     }
@@ -665,10 +631,9 @@ internal sealed class SnapshotEditor
             return;
         }
 
-        var before = Patching ? [] : tasks.Values.Where(IsRecounted).Select(x => (x.Id, Work: WorkOf(x))).ToArray();
+        (int Slot, WorkCalendar Work)[] before = Patching ? [] : [.. Slots().Where(IsRecounted).Select(x => (x, draft.WorkAt(x)))];
         var removed = Calendars.List.Select(static x => x.Id).Except(list.Select(static x => x.Id), StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
-        Calendars = new CalendarIndex(list, projectId, Calendars);
-        Changes.CalendarChanged = true;
+        SetCalendars(new CalendarIndex(list, projectId, Calendars));
         if (Patching)
         {
             return;
@@ -676,34 +641,37 @@ internal sealed class SnapshotEditor
 
         if (removed.Count > 0)
         {
-            foreach (var task in tasks.Values.Where(x => (x.CalendarId is { } id) && removed.Contains(id)).ToArray())
+            foreach (var slot in Slots().Where(x => (Tasks[x].Task.CalendarId is { } id) && removed.Contains(id)).ToArray())
             {
-                tasks[task.Id] = task with { CalendarId = null };
-                Changes.Tasks.MarkUpdated(task.Id, GanttChangeParts.Calendar);
+                draft.Write(slot, Tasks[slot].Task with { CalendarId = null }, GanttChangeParts.Calendar);
+                Changes.Tasks.MarkUpdated(IdOf(slot), GanttChangeParts.Calendar);
             }
 
-            foreach (var resource in resources.Where(x => (x.CalendarId is { } id) && removed.Contains(id)).ToArray())
+            foreach (var resource in draft.Resources.Items.Where(x => (x.CalendarId is { } id) && removed.Contains(id)))
             {
-                var updated = resource with { CalendarId = null };
-                resources[PositionOf(resource.Id)] = updated;
-                resourceById[resource.Id] = updated;
+                draft.EditResources().Replace(resource with { CalendarId = null });
                 Changes.Resources.MarkUpdated(resource.Id, GanttChangeParts.Calendar);
             }
         }
 
-        foreach (var (id, work) in before)
+        foreach (var (slot, work) in before)
         {
-            Recount(tasks[id], work);
+            Recount(slot, work);
         }
+    }
 
+    public void SetCalendars(CalendarIndex value)
+    {
+        draft.SetCalendars(value);
+        Changes.CalendarChanged = true;
         pushAll = true;
     }
 
     public void SetStatusDate(DateTime? value)
     {
-        if (statusDate != value)
+        if (draft.StatusDate != value)
         {
-            statusDate = value;
+            draft.StatusDate = value;
             Changes.StatusDateChanged = true;
         }
     }
@@ -717,7 +685,7 @@ internal sealed class SnapshotEditor
         string[] ids = [.. Changes.Tasks.Added, .. Changes.Tasks.Updated.Keys];
         foreach (var id in ids)
         {
-            var task = tasks[id];
+            var task = Find(id)!;
             var corrected = correct(source.Find(id), task);
             if (!String.Equals(corrected.Id, task.Id, StringComparison.Ordinal) || !String.Equals(corrected.ParentId, task.ParentId, StringComparison.Ordinal))
             {
@@ -746,118 +714,20 @@ internal sealed class SnapshotEditor
 
     public void Complete()
     {
-        if (!pushAll && (pushFrom.Count == 0) && (regroup.Count == 0))
+        if (pushAll || (pushFrom.Count > 0) || (regroup.Count > 0))
         {
-            return;
+            Push();
+            CheckWritten();
         }
 
-        var graph = new ScheduleGraph(tasks, children, dependencies);
-        var count = graph.Ids.Length;
-        var starts = new List<int>();
-        if (pushAll)
-        {
-            for (var node = 0; node < graph.NodeCount; node++)
-            {
-                if (graph.IsActive(node))
-                {
-                    starts.Add(node);
-                }
-            }
-        }
-        else
-        {
-            foreach (var id in pushFrom)
-            {
-                if (graph.Index.TryGetValue(id, out var node))
-                {
-                    starts.Add(node);
-                }
-            }
-
-            foreach (var id in regroup)
-            {
-                if (graph.Index.TryGetValue(id, out var node))
-                {
-                    starts.Add(graph.Out(node));
-                }
-            }
-        }
-
-        var order = graph.Order(graph.Reach(starts)) ?? throw Cycle();
-        var incoming = new Dictionary<string, List<GanttDependency>>(StringComparer.Ordinal);
-        foreach (var dependency in dependencies)
-        {
-            if (!incoming.TryGetValue(dependency.SuccessorId, out var list))
-            {
-                list = [];
-                incoming[dependency.SuccessorId] = list;
-            }
-
-            list.Add(dependency);
-        }
-
-        var started = new bool[graph.NodeCount];
-        foreach (var node in starts)
-        {
-            started[node] = true;
-        }
-
-        var dirty = new bool[graph.NodeCount];
-        foreach (var node in order)
-        {
-            if (!started[node] && !dirty[node])
-            {
-                continue;
-            }
-
-            var changed = node >= count
-                ? Aggregate(graph.Ids[node - count])
-                : graph.IsGroup[node] || (!Patching && Place(graph.Ids[node], incoming));
-            foreach (var next in graph.Next(node))
-            {
-                if (started[node] || changed || ((node >= count) && (next >= count)))
-                {
-                    dirty[next] = true;
-                }
-            }
-        }
-
-        pushFrom.Clear();
-        regroup.Clear();
-        pushAll = false;
-        CheckWritten();
+        draft.Recheck();
     }
 
-    public GanttSnapshot Build(long version)
-    {
-        var ordered = ImmutableArray.CreateBuilder<GanttTask>(tasks.Count);
-        var stack = new Stack<string>();
-        for (var i = roots.Count - 1; i >= 0; i--)
-        {
-            stack.Push(roots[i]);
-        }
-
-        while (stack.Count > 0)
-        {
-            var id = stack.Pop();
-            ordered.Add(tasks[id]);
-            if (children.TryGetValue(id, out var list))
-            {
-                for (var i = list.Count - 1; i >= 0; i--)
-                {
-                    stack.Push(list[i]);
-                }
-            }
-        }
-
-        return new GanttSnapshot(version, ordered.MoveToImmutable(), [.. dependencies], [.. resources], Calendars, statusDate);
-    }
+    public GanttSnapshot Build(long version) => draft.Build(version);
 
     private static GanttTask Normalize(GanttTask task) => task.Assignments.IsDefault ? task with { Assignments = [] } : task;
 
     private static GanttCalendar Normalize(GanttCalendar value) => CalendarRules.Normalize(value);
-
-    private static bool IsFinishBound(GanttDependencyType type) => type is GanttDependencyType.FinishToFinish or GanttDependencyType.StartToFinish;
 
     private static void CheckResource(GanttResource resource)
     {
@@ -885,9 +755,9 @@ internal sealed class SnapshotEditor
         foreach (var resource in list)
         {
             path.Clear();
-            for (var id = resource.Id; (id is not null) && !done.Contains(id); id = planned.TryGetValue(id, out var parentId) ? parentId : resourceById[id].ParentId)
+            for (var id = resource.Id; (id is not null) && !done.Contains(id); id = planned.TryGetValue(id, out var parentId) ? parentId : FindResource(id)!.ParentId)
             {
-                if (!planned.ContainsKey(id) && !resourceById.ContainsKey(id))
+                if (!planned.ContainsKey(id) && !HasResource(id))
                 {
                     throw MissingResource(id);
                 }
@@ -900,20 +770,6 @@ internal sealed class SnapshotEditor
 
             done.UnionWith(path);
         }
-    }
-
-    private int PositionOf(string id)
-    {
-        if (resourcePositions is null)
-        {
-            resourcePositions = new Dictionary<string, int>(resources.Count, StringComparer.Ordinal);
-            for (var i = 0; i < resources.Count; i++)
-            {
-                resourcePositions[resources[i].Id] = i;
-            }
-        }
-
-        return resourcePositions[id];
     }
 
     private static GanttException MilestoneParent(string id) => new($"The milestone '{id}' cannot have children.");
@@ -932,51 +788,45 @@ internal sealed class SnapshotEditor
 
     private static GanttException MissingResource(string id) => new($"The resource '{id}' does not exist.");
 
-    private List<string> ChildrenOf(string? parentId)
-    {
-        if (parentId is null)
-        {
-            return roots;
-        }
+    private string IdOf(int slot) => Tasks[slot].Task.Id;
 
-        if (!children.TryGetValue(parentId, out var list))
-        {
-            list = [];
-            children[parentId] = list;
-        }
+    private int Require(string id) => Tasks.SlotOf(id) is >= 0 and var slot ? slot : throw new GanttException($"The task '{id}' does not exist.");
 
-        return list;
-    }
+    private GanttTask RequireLeaf(string id) => Tasks[Require(id)] is { IsGroup: false } node ? node.Task : throw GroupValues(id);
 
-    private GanttTask Require(string id) => tasks.TryGetValue(id, out var task) ? task : throw new GanttException($"The task '{id}' does not exist.");
+    private int IndexIn(int parent, string id) => Tasks.SlotOf(id) is >= 0 and var slot ? Tasks[parent].Children.Items.IndexOf(slot) : -1;
 
-    private DateTime StartOfTask(GanttTask task) => task.Kind == GanttTaskKind.Milestone ? WorkOf(task).Snap(task.Start, TimeSide.Start) : task.Start;
+    private IEnumerable<int> Slots() => Tasks.Subtree(TaskTable.Root).Skip(1);
 
-    private WorkCalendar WorkOf(GanttTask task) => Calendars.WorkOf(task, IsGroup(task.Id), resourceById);
+    private (int Slot, WorkCalendar Work)[] AssignedTo(Func<string, bool> included) =>
+        [.. Slots().Where(x => Tasks[x].Task.Assignments.Any(a => included(a.ResourceId))).Select(x => (x, draft.WorkAt(x)))];
 
-    private WorkCalendar LagWorkOf(GanttTask task) => IsGroup(task.Id) ? Work : Calendars.Of(task.CalendarId);
+    private DateTime StartOf(GanttTask task) => task.Kind == GanttTaskKind.Milestone ? WorkOf(task).Snap(task.Start, TimeSide.Start) : task.Start;
 
-    private bool IsRecounted(GanttTask task) => (task.Mode != GanttTaskMode.Manual) && (task.Kind == GanttTaskKind.Task) && !IsGroup(task.Id);
+    private WorkCalendar WorkOf(GanttTask task) => WorkOf(task, IsGroup(task.Id));
 
-    private void Recount(GanttTask task, WorkCalendar before)
+    private bool IsRecounted(int slot) => Tasks[slot] is { IsGroup: false, Task: { Mode: not GanttTaskMode.Manual, Kind: GanttTaskKind.Task } };
+
+    private void Recount(int slot, WorkCalendar before)
     {
         if (Patching)
         {
             return;
         }
 
-        var after = WorkOf(task);
+        var after = draft.WorkAt(slot);
         if (before.SameSchedule(after))
         {
             return;
         }
 
-        pushFrom.Add(task.Id);
-        if (!IsRecounted(task))
+        pushFrom.Add(slot);
+        if (!IsRecounted(slot))
         {
             return;
         }
 
+        var task = Tasks[slot].Task;
         var duration = before.Days(task.Start, task.Finish);
         if (!(duration > 0))
         {
@@ -987,61 +837,26 @@ internal sealed class SnapshotEditor
         var finish = ScheduleRules.FinishFrom(after, start, duration);
         if ((start != task.Start) || (finish != task.Finish))
         {
-            tasks[task.Id] = task with { Start = start, Finish = finish };
+            draft.Write(slot, task with { Start = start, Finish = finish }, GanttChangeParts.Dates);
             Changes.Tasks.MarkUpdated(task.Id, GanttChangeParts.Dates);
         }
     }
 
-    private GanttTask RequireLeaf(string id)
-    {
-        var task = Require(id);
-        return IsGroup(id) ? throw GroupValues(id) : task;
-    }
+    public bool IsDescendant(string id, string ancestorId) =>
+        (Tasks.SlotOf(id) is >= 0 and var slot) && (Tasks.SlotOf(ancestorId) is >= 0 and var ancestor) && Tasks.IsDescendant(slot, ancestor);
 
-    private static int PositionOf(List<string> siblings, string? beforeId)
+    private List<int> DescendantsOf(int slot)
     {
-        if (beforeId is null)
+        var result = new List<int>();
+        var stack = new Stack<int>();
+        stack.Push(slot);
+        while (stack.TryPop(out var current))
         {
-            return siblings.Count;
-        }
-
-        var index = siblings.IndexOf(beforeId);
-        return index >= 0 ? index : throw new GanttException($"The task '{beforeId}' is not a sibling of the new task.");
-    }
-
-    public bool IsDescendant(string id, string ancestorId)
-    {
-        var current = tasks.GetValueOrDefault(id)?.ParentId;
-        var steps = 0;
-        while ((current is not null) && (steps++ <= tasks.Count))
-        {
-            if (String.Equals(current, ancestorId, StringComparison.Ordinal))
+            var children = Tasks[current].Children;
+            for (var i = children.Count - 1; i >= 0; i--)
             {
-                return true;
-            }
-
-            current = tasks.GetValueOrDefault(current)?.ParentId;
-        }
-
-        return false;
-    }
-
-    private List<string> DescendantsOf(string id)
-    {
-        var result = new List<string>();
-        var stack = new Stack<string>();
-        stack.Push(id);
-        while (stack.Count > 0)
-        {
-            if (!children.TryGetValue(stack.Pop(), out var list))
-            {
-                continue;
-            }
-
-            for (var i = list.Count - 1; i >= 0; i--)
-            {
-                result.Add(list[i]);
-                stack.Push(list[i]);
+                result.Add(children[i]);
+                stack.Push(children[i]);
             }
         }
 
@@ -1050,23 +865,26 @@ internal sealed class SnapshotEditor
 
     private void Shift(string id, Func<WorkCalendar, GanttTask, DateTime> start, bool none)
     {
-        Require(id);
+        var slot = Require(id);
         Changes.Targets.Add(id);
         if (none)
         {
             return;
         }
 
-        foreach (var leafId in LeavesOf(id))
+        foreach (var member in Tasks.Subtree(slot))
         {
-            var leaf = tasks[leafId];
-            var work = WorkOf(leaf);
+            if (Tasks[member].IsGroup)
+            {
+                continue;
+            }
+
+            var leaf = Tasks[member].Task;
+            var work = draft.WorkAt(member);
             var (newStart, finish) = ScheduleRules.MoveTo(work, leaf, start(work, leaf));
             WriteTask(leaf, leaf with { Start = newStart, Finish = finish }, false);
         }
     }
-
-    private IEnumerable<string> LeavesOf(string id) => IsGroup(id) ? DescendantsOf(id).Where(x => !IsGroup(x)) : [id];
 
     private void CheckTask(GanttTask task, bool group)
     {
@@ -1102,7 +920,7 @@ internal sealed class SnapshotEditor
         foreach (var assignment in task.Assignments)
         {
             var resourceId = assignment.ResourceId;
-            if (!resourceById.ContainsKey(resourceId))
+            if (!HasResource(resourceId))
             {
                 throw MissingResource(resourceId);
             }
@@ -1128,19 +946,19 @@ internal sealed class SnapshotEditor
     {
         var predecessor = Require(dependency.PredecessorId);
         var successor = Require(dependency.SuccessorId);
-        if (String.Equals(predecessor.Id, successor.Id, StringComparison.Ordinal))
+        if (predecessor == successor)
         {
-            throw new GanttException($"The task '{predecessor.Id}' cannot depend on itself.");
+            throw new GanttException($"The task '{dependency.PredecessorId}' cannot depend on itself.");
         }
 
-        if (IsDescendant(successor.Id, predecessor.Id) || IsDescendant(predecessor.Id, successor.Id))
+        if (Tasks.IsDescendant(successor, predecessor) || Tasks.IsDescendant(predecessor, successor))
         {
-            throw new GanttException($"The tasks '{predecessor.Id}' and '{successor.Id}' are an ancestor and a descendant.");
+            throw new GanttException($"The tasks '{dependency.PredecessorId}' and '{dependency.SuccessorId}' are an ancestor and a descendant.");
         }
 
         if (!Enum.IsDefined(dependency.Type) || !Enum.IsDefined(dependency.Lag.Unit))
         {
-            throw new GanttException($"The type or lag unit of the dependency from '{predecessor.Id}' to '{successor.Id}' is not defined.");
+            throw new GanttException($"The type or lag unit of the dependency from '{dependency.PredecessorId}' to '{dependency.SuccessorId}' is not defined.");
         }
 
         var limit = Dates.MaxLagOf(dependency.Lag.Unit);
@@ -1149,28 +967,64 @@ internal sealed class SnapshotEditor
             throw new GanttException($"The lag {dependency.Lag.Value} is out of the range from {-limit} to {limit}.");
         }
 
-        if (IsGroup(successor.Id) && IsFinishBound(dependency.Type))
+        if (Tasks[successor].IsGroup && IsFinishBound(dependency.Type))
         {
-            throw GroupSuccessor(successor.Id);
+            throw GroupSuccessor(dependency.SuccessorId);
         }
     }
 
-    private void CheckFamily()
+    private GanttLink? FinishBound(int slot)
     {
-        foreach (var dependency in dependencies)
+        foreach (var link in Tasks[slot].Incoming.Items)
         {
-            if (IsDescendant(dependency.SuccessorId, dependency.PredecessorId) || IsDescendant(dependency.PredecessorId, dependency.SuccessorId))
+            if (IsFinishBound(link.Dependency.Type))
             {
-                throw new GanttException($"The tasks '{dependency.PredecessorId}' and '{dependency.SuccessorId}' would be an ancestor and a descendant.");
-            }
-
-            if (IsGroup(dependency.SuccessorId) && IsFinishBound(dependency.Type))
-            {
-                throw GroupSuccessor(dependency.SuccessorId);
+                return link;
             }
         }
 
-        if (new ScheduleGraph(tasks, children, dependencies).HasCycle())
+        return null;
+    }
+
+    private GanttLink? FamilyLink(int parent, int[] moved)
+    {
+        GanttLink? found = null;
+        for (var current = parent; current != TaskTable.Root; current = Tasks[current].Parent)
+        {
+            foreach (var link in Tasks[current].Incoming.Items)
+            {
+                found = IsMoved(link.From) && (link.Order < (found?.Order ?? Int64.MaxValue)) ? link : found;
+            }
+
+            foreach (var link in Tasks[current].Outgoing.Items)
+            {
+                found = IsMoved(link.To) && (link.Order < (found?.Order ?? Int64.MaxValue)) ? link : found;
+            }
+        }
+
+        return found;
+
+        bool IsMoved(int slot) => Array.Exists(moved, x => (x == slot) || Tasks.IsDescendant(slot, x));
+    }
+
+    private void CheckMoved(int[] moved)
+    {
+        foreach (var children in moved.GroupBy(x => Tasks[x].Parent).Where(static x => x.Key != TaskTable.Root))
+        {
+            var family = FamilyLink(children.Key, [.. children]);
+            var bound = FinishBound(children.Key);
+            if ((family is not null) && ((bound is null) || (family.Order <= bound.Order)))
+            {
+                throw new GanttException($"The tasks '{family.Dependency.PredecessorId}' and '{family.Dependency.SuccessorId}' would be an ancestor and a descendant.");
+            }
+
+            if (bound is not null)
+            {
+                throw GroupSuccessor(bound.Dependency.SuccessorId);
+            }
+        }
+
+        if ((moved.Length > 0) && !draft.Join(moved))
         {
             throw Cycle();
         }
@@ -1178,47 +1032,45 @@ internal sealed class SnapshotEditor
 
     private bool Relocate(string id, string? parentId, string? beforeId, bool check = true)
     {
-        var task = Require(id);
+        var slot = Require(id);
+        var parent = TaskTable.Root;
         if (parentId is not null)
         {
-            var parent = Require(parentId);
-            if (String.Equals(parentId, id, StringComparison.Ordinal) || IsDescendant(parentId, id))
+            parent = Require(parentId);
+            if ((parent == slot) || Tasks.IsDescendant(parent, slot))
             {
                 throw new GanttException($"The task '{id}' cannot be moved under itself.");
             }
 
-            if (parent.Kind == GanttTaskKind.Milestone)
+            if (Tasks[parent].Task.Kind == GanttTaskKind.Milestone)
             {
                 throw MilestoneParent(parentId);
             }
         }
 
-        var oldParent = task.ParentId;
-        var oldSiblings = ChildrenOf(oldParent);
-        var oldIndex = oldSiblings.IndexOf(id);
-        oldSiblings.RemoveAt(oldIndex);
-        var newSiblings = ChildrenOf(parentId);
-        var index = beforeId is null ? newSiblings.Count : newSiblings.IndexOf(beforeId);
+        var index = beforeId is null ? Tasks[parent].Children.Count : String.Equals(beforeId, id, StringComparison.Ordinal) ? -1 : IndexIn(parent, beforeId);
         if (index < 0)
         {
-            oldSiblings.Insert(oldIndex, id);
             throw new GanttException($"The task '{beforeId}' is not a child of the new parent.");
         }
 
-        var sameParent = String.Equals(oldParent, parentId, StringComparison.Ordinal);
-        if (sameParent && (index == oldIndex))
+        var oldParent = Tasks[slot].Parent;
+        if (parent == oldParent)
         {
-            oldSiblings.Insert(oldIndex, id);
-            return false;
-        }
+            var oldIndex = Tasks[parent].Children.Items.IndexOf(slot);
+            index -= index > oldIndex ? 1 : 0;
+            if (index == oldIndex)
+            {
+                return false;
+            }
 
-        newSiblings.Insert(index, id);
-        if (sameParent)
-        {
+            draft.Move(slot, parent, index);
             return true;
         }
 
-        tasks[id] = task with { ParentId = parentId };
+        var saved = check ? draft.Save() : default;
+        draft.Move(slot, parent, index);
+        draft.Write(slot, Tasks[slot].Task with { ParentId = parentId }, GanttChangeParts.Parent);
         if (!check)
         {
             return true;
@@ -1226,27 +1078,29 @@ internal sealed class SnapshotEditor
 
         try
         {
-            CheckFamily();
+            CheckMoved([slot]);
         }
         catch (GanttException)
         {
-            newSiblings.RemoveAt(index);
-            oldSiblings.Insert(oldIndex, id);
-            tasks[id] = task;
+            draft.Restore(saved);
             throw;
         }
 
-        MarkParentChange(id, oldParent);
+        MarkParentChange(slot, oldParent);
         return true;
     }
 
-    private void MarkParentChange(string id, string? oldParent)
+    private void MarkAdded(GanttDependency dependency)
     {
-        pushFrom.Add(id);
-        if (oldParent is not null)
-        {
-            regroup.Add(oldParent);
-        }
+        Changes.Dependencies.MarkAdded(dependency.Key);
+        pushFrom.Add(Tasks.SlotOf(dependency.SuccessorId));
+    }
+
+    private void MarkParentChange(int slot, int oldParent)
+    {
+        pushFrom.Add(slot);
+        regroup.Add(oldParent);
+        regroup.Add(Tasks[slot].Parent);
     }
 
     private void WriteTask(GanttTask original, GanttTask updated, bool target = true)
@@ -1263,24 +1117,73 @@ internal sealed class SnapshotEditor
             return;
         }
 
+        var slot = Require(updated.Id);
         if ((parts & GanttChangeParts.Dates) != GanttChangeParts.None)
         {
-            Remember(original, updated);
+            Remember(slot, original, updated);
         }
 
-        tasks[updated.Id] = updated;
+        draft.Write(slot, updated, parts);
         Changes.Tasks.MarkUpdated(updated.Id, parts);
-        pushFrom.Add(updated.Id);
+        pushFrom.Add(slot);
     }
 
-    private void Remember(GanttTask original, GanttTask updated) =>
-        written[updated.Id] = (written.TryGetValue(updated.Id, out var entry) ? entry.Original : original, updated);
+    private void Remember(int slot, GanttTask original, GanttTask updated) =>
+        written[slot] = (written.TryGetValue(slot, out var entry) ? entry.Original : original, updated);
+
+    private void Push()
+    {
+        if (!draft.Rank())
+        {
+            throw Cycle();
+        }
+
+        var graph = new TaskGraph(Tasks);
+        var started = new HashSet<int>();
+        foreach (var slot in pushAll ? Slots() : pushFrom.Where(x => Tasks.At(x) is not null))
+        {
+            if (!Patching)
+            {
+                started.Add(TaskGraph.In(slot));
+            }
+            else if (Tasks[slot].Parent is var parent and not TaskTable.Root)
+            {
+                started.Add(graph.Out(parent));
+            }
+        }
+
+        foreach (var slot in pushAll ? Slots() : regroup.Where(x => (x != TaskTable.Root) && (Tasks.At(x) is not null)))
+        {
+            started.Add(graph.Out(slot));
+        }
+
+        var reached = new HashSet<int>(started);
+        var waiting = new PriorityQueue<int, Rank>(started.Select(x => (x, graph.RankOf(x))));
+        while (waiting.TryDequeue(out var node, out _))
+        {
+            var slot = TaskGraph.SlotOf(node);
+            var changed = TaskGraph.IsOut(node) ? Aggregate(slot) : Tasks[slot].IsGroup || (!Patching && Place(slot));
+            var count = graph.NextCount(node);
+            for (var i = 0; i < count; i++)
+            {
+                var next = graph.Next(node, i);
+                if ((next >= 0) && (Patching ? TaskGraph.IsOut(next) : changed || started.Contains(node) || (TaskGraph.IsOut(node) && TaskGraph.IsOut(next))) && reached.Add(next))
+                {
+                    waiting.Enqueue(next, graph.RankOf(next));
+                }
+            }
+        }
+
+        pushFrom.Clear();
+        regroup.Clear();
+        pushAll = false;
+    }
 
     private void CheckWritten()
     {
-        foreach (var (id, (original, updated)) in written)
+        foreach (var (slot, (original, updated)) in written)
         {
-            if (!tasks.TryGetValue(id, out var task))
+            if (Tasks.At(slot)?.Task is not { } task)
             {
                 continue;
             }
@@ -1291,12 +1194,12 @@ internal sealed class SnapshotEditor
             {
                 GanttConstraintType.MustStartOn when startMoved => GanttReasonKind.FixedByConstraint,
                 GanttConstraintType.MustFinishOn when finishMoved => GanttReasonKind.FixedByConstraint,
-                _ when startMoved && compacted.Contains(id) => GanttReasonKind.FixedByMode,
+                _ when startMoved && compacted.Contains(slot) => GanttReasonKind.FixedByMode,
                 _ => (GanttReasonKind?)null
             };
             if (reason is { } kind)
             {
-                throw new GanttException($"The task '{id}' cannot be moved because of its {(kind == GanttReasonKind.FixedByMode ? "mode" : "constraint")}.") { Reason = new GanttReason(kind) };
+                throw new GanttException($"The task '{task.Id}' cannot be moved because of its {(kind == GanttReasonKind.FixedByMode ? "mode" : "constraint")}.") { Reason = new GanttReason(kind) };
             }
         }
 
@@ -1304,29 +1207,23 @@ internal sealed class SnapshotEditor
         compacted.Clear();
     }
 
-    private bool Place(string id, Dictionary<string, List<GanttDependency>> incoming)
+    private bool Place(int slot)
     {
-        var task = tasks[id];
+        var task = Tasks[slot].Task;
         if (!ConstraintRules.IsMoving(task))
         {
             return false;
         }
 
-        var work = WorkOf(task);
-        var lagWork = LagWorkOf(task);
+        var work = draft.WorkAt(slot);
+        var lagWork = Calendars.Of(task.CalendarId);
         DateTime? startBound = null;
         DateTime? finishBound = null;
-        for (var current = id; current is not null; current = tasks[current].ParentId)
+        for (var current = slot; current != TaskTable.Root; current = Tasks[current].Parent)
         {
-            if (!incoming.TryGetValue(current, out var list))
+            foreach (var link in Tasks[current].Incoming.Items)
             {
-                continue;
-            }
-
-            foreach (var dependency in list)
-            {
-                var predecessor = tasks[dependency.PredecessorId];
-                var (end, bound) = ScheduleRules.Bound(lagWork, work, dependency, predecessor, task);
+                var (end, bound) = ScheduleRules.Bound(lagWork, work, link.Dependency, Tasks[link.From].Task, task);
                 if (end == GanttTaskEnd.Start)
                 {
                     startBound = ScheduleRules.Max(startBound, bound);
@@ -1344,7 +1241,7 @@ internal sealed class SnapshotEditor
             var earliest = ScheduleRules.EarliestStart(work, task, ScheduleRules.Max(startBound, lowerStart), ScheduleRules.Max(finishBound, lowerFinish));
             if ((task.Mode == GanttTaskMode.AsSoonAsPossible) && (earliest is not null))
             {
-                compacted.Add(id);
+                compacted.Add(slot);
             }
 
             target = (task.Mode == GanttTaskMode.AsSoonAsPossible) || ((earliest is { } value) && (work.Compare(value, task.Start) > 0)) ? earliest ?? task.Start : task.Start;
@@ -1360,34 +1257,19 @@ internal sealed class SnapshotEditor
         }
 
         var (start, finish) = ScheduleRules.MoveTo(work, task, target);
-        tasks[id] = task with { Start = start, Finish = finish };
-        Changes.Tasks.MarkUpdated(id, GanttChangeParts.Dates);
-        pushed.Add(id);
+        draft.Write(slot, task with { Start = start, Finish = finish }, GanttChangeParts.Dates);
+        Changes.Tasks.MarkUpdated(task.Id, GanttChangeParts.Dates);
+        pushed.Add(slot);
         return true;
     }
 
-    private bool Aggregate(string id)
+    private bool Aggregate(int slot)
     {
-        var group = tasks[id];
-        DateTime? start = null;
-        DateTime? finish = null;
-        var leaves = new List<(double Duration, int Progress)>();
-        foreach (var leafId in LeavesOf(id))
-        {
-            var leaf = tasks[leafId];
-            start = (start is { } earliest) && (earliest <= leaf.Start) ? earliest : leaf.Start;
-            finish = (finish is { } latest) && (latest >= leaf.Finish) ? latest : leaf.Finish;
-            leaves.Add((ScheduleRules.Duration(WorkOf(leaf), leaf), leaf.Progress));
-        }
-
-        if ((start is not { } first) || (finish is not { } last))
-        {
-            return false;
-        }
-
-        var progress = ScheduleRules.Progress(leaves);
+        var span = Tasks.Tighten(slot);
+        var group = Tasks[slot].Task;
+        var progress = Tasks[slot].Totals.Progress;
         var parts = GanttChangeParts.None;
-        if ((first != group.Start) || (last != group.Finish))
+        if ((span.Start != group.Start) || (span.Finish != group.Finish))
         {
             parts |= GanttChangeParts.Dates;
         }
@@ -1399,8 +1281,8 @@ internal sealed class SnapshotEditor
 
         if (parts != GanttChangeParts.None)
         {
-            tasks[id] = group with { Start = first, Finish = last, Progress = progress };
-            Changes.Tasks.MarkUpdated(id, parts);
+            draft.Write(slot, group with { Start = span.Start, Finish = span.Finish, Progress = progress }, parts);
+            Changes.Tasks.MarkUpdated(group.Id, parts);
         }
 
         return parts != GanttChangeParts.None;

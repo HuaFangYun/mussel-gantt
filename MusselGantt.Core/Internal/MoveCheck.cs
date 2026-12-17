@@ -2,43 +2,33 @@ namespace MusselGantt.Internal;
 
 internal sealed class MoveCheck
 {
-    private readonly GanttSnapshot snapshot;
+    private readonly TaskTable tasks;
 
-    private readonly bool[] family;
+    private readonly TaskGraph graph;
 
-    private readonly ScheduleGraph graph;
+    private readonly HashSet<int> family;
 
-    private readonly bool[] reached;
+    private readonly HashSet<int> reached;
 
-    private readonly bool[] reaching;
+    private readonly HashSet<int> reaching;
 
-    public MoveCheck(GanttSnapshot snapshot, IReadOnlyCollection<string> roots)
+    public MoveCheck(GanttSnapshot snapshot, IEnumerable<string> roots)
     {
-        this.snapshot = snapshot;
-        family = new bool[snapshot.Tasks.Length];
-        foreach (var root in roots)
-        {
-            var row = snapshot.RowOf(root);
-            for (var i = row; i < row + snapshot.SizeAt(row); i++)
-            {
-                family[i] = true;
-            }
-        }
-
-        var detached = new HashSet<string>(roots, StringComparer.Ordinal);
-        graph = DependencyRules.Graph(snapshot, null, detached);
-        reached = DependencyRules.Reachable(graph, detached.Select(x => graph.Index[x]));
-        reaching = DependencyRules.Reaching(graph, detached.Select(x => graph.Out(graph.Index[x])));
+        tasks = snapshot.Index.Tasks;
+        family = [.. roots.Select(tasks.SlotOf)];
+        graph = TaskGraph.Without(tasks, family);
+        reached = graph.Reach(family.Select(TaskGraph.In), true);
+        reaching = graph.Reach(family.Select(graph.Out), false);
     }
 
     public GanttReason? Check(string parentId, Func<string, string> number)
     {
-        if (family[snapshot.RowOf(parentId)])
+        var parent = tasks.SlotOf(parentId);
+        if (family.Contains(parent) || family.Any(x => tasks.IsDescendant(parent, x)))
         {
             return new GanttReason(GanttReasonKind.SelfOrFamily) { Arguments = [number(parentId)] };
         }
 
-        var node = graph.Index[parentId];
-        return reached[node] || reaching[graph.Out(node)] ? new GanttReason(GanttReasonKind.Cycle) : null;
+        return reached.Contains(TaskGraph.In(parent)) || reaching.Contains(graph.Out(parent)) ? new GanttReason(GanttReasonKind.Cycle) : null;
     }
 }

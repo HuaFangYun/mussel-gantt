@@ -171,7 +171,7 @@ public sealed class ResourceTests
         var crew = new Crew { Workers = [.. Enumerable.Range(0, depth).Select(static i => new Worker { Id = i + 1, Lead = i == 0 ? null : i, Max = 100 })] };
         var gantt = new Gantt();
 
-        gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead));
+        gantt.Bind(crew, static b => b.Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead)));
 
         Assert.Equal(["1", $"{depth - 1}"], ParentsOf(gantt, "2", $"{depth}"));
     }
@@ -195,7 +195,7 @@ public sealed class ResourceTests
     {
         var crew = new Crew { Workers = [new Worker { Id = 1, Max = 100 }, new Worker { Id = 2, Lead = 1, Max = 100 }] };
         var gantt = new Gantt();
-        var binding = gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead));
+        var binding = gantt.Bind(crew, static b => b.Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead)));
         gantt.Add(Task("t", Nov(2), Nov(2)));
         crew.Workers[0].Lead = 2;
         crew.Workers[1].Lead = null;
@@ -292,10 +292,10 @@ public sealed class ResourceTests
             Duties = [new Duty { JobId = 1, WorkerId = 2, Percent = 50 }]
         };
         var gantt = new Gantt();
-        gantt.Bind(crew)
+        gantt.Bind(crew, static b => b
             .Tasks(static x => x.Jobs, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End))
             .Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead))
-            .Assignments(static x => x.Duties, static a => a.Task(static x => x.JobId).Resource(static x => x.WorkerId).Units(static x => x.Percent));
+            .Assignments(static x => x.Duties, static a => a.Task(static x => x.JobId).Resource(static x => x.WorkerId).Units(static x => x.Percent)));
 
         Assert.Equal(("1", 50), (gantt.Snapshot.FindResource("2")!.ParentId, gantt.Snapshot.FindResource("2")!.MaxUnits));
         Assert.Equal([new GanttAssignment("2", 50)], gantt.Find("1")!.Assignments);
@@ -310,7 +310,7 @@ public sealed class ResourceTests
     {
         var crew = new Crew { Workers = [new Worker { Id = 2, Lead = 1, Max = 100 }, new Worker { Id = 1, Max = 100 }] };
         var gantt = new Gantt();
-        var binding = gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead));
+        var binding = gantt.Bind(crew, static b => b.Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead)));
 
         gantt.RenameResource("1", "3");
         binding.Refresh();
@@ -324,7 +324,7 @@ public sealed class ResourceTests
     {
         var crew = new Crew { Workers = [new Worker { Id = 1, Max = 100 }] };
         var gantt = new Gantt();
-        var binding = gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max));
+        var binding = gantt.Bind(crew, static b => b.Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max)));
         gantt.Replace(new GanttResource { Id = "1", MaxUnits = 300 });
         crew.Workers.Clear();
         crew.Workers.Add(new Worker { Id = 1, Max = 100 });
@@ -339,7 +339,7 @@ public sealed class ResourceTests
     {
         var crew = new Crew { Workers = [new Worker { Id = 1, Max = 100 }] };
         var gantt = new Gantt();
-        var binding = gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max));
+        var binding = gantt.Bind(crew, static b => b.Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max)));
         var events = new List<GanttChangedEventArgs>();
         gantt.Changed += (_, e) => events.Add(e);
         crew.Workers[0] = new Worker { Id = 1, Max = 50 };
@@ -354,7 +354,7 @@ public sealed class ResourceTests
     {
         var crew = new Crew { Workers = [new Worker { Id = 2, Max = 100 }, new Worker { Id = 1, Lead = 2, Max = 100 }] };
         var gantt = new Gantt();
-        var binding = gantt.Bind(crew).Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead));
+        var binding = gantt.Bind(crew, static b => b.Resources(static x => x.Workers, static r => r.Id(static x => x.Id).MaxUnits(static x => x.Max).Parent(static x => x.Lead)));
         crew.Workers[0].Lead = 1;
         crew.Workers[1].Lead = null;
 
@@ -368,7 +368,7 @@ public sealed class ResourceTests
     {
         var team = new Team { Members = [new Member { Id = "1" }] };
         var gantt = new Gantt();
-        gantt.Bind(team).Resources(static x => x.Members, static r => r.Id(static x => x.Id).Parent(static x => x.Lead));
+        gantt.Bind(team, static b => b.Resources(static x => x.Members, static r => r.Id(static x => x.Id).Parent(static x => x.Lead)));
 
         Assert.Throws<GanttException>(() => gantt.RenameResource("1", "x"));
         Assert.Equal("1", team.Members[0].Id);

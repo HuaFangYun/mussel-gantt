@@ -1669,6 +1669,10 @@ rect.mussel-gantt-baseline-bar {
     -webkit-touch-callout: none;
 }
 
+.mussel-gantt-drag-source[data-pen] {
+    touch-action: none;
+}
+
 .mussel-gantt-drag-ghost {
     position: fixed;
     z-index: 10000;

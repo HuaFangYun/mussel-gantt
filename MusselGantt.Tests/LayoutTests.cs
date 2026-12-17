@@ -91,14 +91,14 @@ public sealed class LayoutTests
         var gantt = Create(
             [Task("g", Nov(2), Nov(2)), Task("h", Nov(2), Nov(2), "g"), Task("a", Nov(2), Nov(3), "h"), Task("b", Nov(2), Nov(3), "g"), Task("c", Nov(2), Nov(3))],
             [Link("a", "c"), Link("a", "b")]);
-        var layout = new RowLayout(gantt.Snapshot, ["h"], true, true);
+        var layout = new RowLayout(gantt.Snapshot, new RowOptions(["h"]) { Total = true, Empty = true });
 
         Assert.Equal([RowLayout.TotalRow, 0, 1, 3, 4, RowLayout.EmptyRow], Enumerable.Range(0, layout.Count).Select(x => layout[x]));
         Assert.Equal(2, layout.AnchorOf(2));
         Assert.Equal(-1, layout.IndexOf("a"));
         Assert.Equal(4, layout.IndexOf("c"));
-        Assert.Equal(["a->c", "a->b"], layout.DependenciesIn(0, 4).Select(static x => $"{x.PredecessorId}->{x.SuccessorId}").Order(StringComparer.Ordinal).Reverse());
-        Assert.Equal(["a->c"], layout.DependenciesIn(4, 5).Select(static x => $"{x.PredecessorId}->{x.SuccessorId}"));
+        Assert.Equal(["a->c", "a->b"], LinksIn(layout, 0, 4));
+        Assert.Equal(["a->c"], LinksIn(layout, 4, 5));
     }
 
     [Fact]
@@ -106,6 +106,27 @@ public sealed class LayoutTests
     {
         var gantt = Create([Task("g", Nov(2), Nov(2)), Task("a", Nov(2), Nov(3), "g"), Task("b", Nov(4), Nov(5), "g")], [Link("a", "b")]);
 
-        Assert.Empty(new RowLayout(gantt.Snapshot, ["g"], false, false).DependenciesIn(0, 10));
+        Assert.Equal(0, new RowLayout(gantt.Snapshot, new RowOptions(["g"])).LinkCount);
     }
+
+    [Fact]
+    public void ALineStretchedByRowsMovedBetweenItsEndsCrossesEveryRowOnTheWay()
+    {
+        var gantt = Create(
+            [.. Enumerable.Range(0, 70).Select(static x => Task($"{x}", Nov(2), Nov(2))), Task("h", Nov(2), Nov(2)), Task("g", Nov(2), Nov(2), "h"), .. Enumerable.Range(0, 9).Select(static x => Task($"g{x}", Nov(2), Nov(2), "g"))],
+            [Link("0", "60")]);
+        var options = new RowOptions([]);
+        var before = new RowLayout(gantt.Snapshot, options);
+        Assert.Equal(1, before.LinkCount);
+        gantt.Move("g", null, "30");
+
+        var layout = before.After(gantt.Snapshot, options, gantt.Snapshot.DifferingFrom(before.Snapshot));
+
+        Assert.Equal(70, layout.IndexOf("60"));
+        Assert.All(Enumerable.Range(1, 70), x => Assert.Single(layout.LinksCrossing(x)));
+        Assert.Empty(layout.LinksCrossing(71));
+    }
+
+    private static string[] LinksIn(RowLayout layout, int first, int last) =>
+        [.. layout.LinksCrossing(first).Concat(layout.LinksStartingIn(first, last).ToArray()).Select(static x => $"{x.Dependency.PredecessorId}->{x.Dependency.SuccessorId}")];
 }

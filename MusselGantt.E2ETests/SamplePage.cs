@@ -42,25 +42,26 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
     public async Task TouchAsync(string type, params (double X, double Y)[] points)
     {
         var session = touchSession ??= await context.NewCDPSessionAsync(page).ConfigureAwait(false);
-        var list = points.Select(static (x, i) => new Dictionary<string, object> { ["x"] = x.X, ["y"] = x.Y, ["id"] = i }).ToArray();
-        await session.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object> { ["type"] = type, ["touchPoints"] = list }).ConfigureAwait(false);
+        await SendTouchAsync(session, type, points).ConfigureAwait(false);
     }
 
     public async Task SwipeAsync(double fromX, double fromY, double toX, double toY, int steps = 10, int hold = 0)
     {
-        await TouchAsync("touchStart", (fromX, fromY)).ConfigureAwait(false);
+        var session = touchSession ??= await context.NewCDPSessionAsync(page).ConfigureAwait(false);
+        var press = SendTouchAsync(session, "touchStart", (fromX, fromY));
         if (hold > 0)
         {
+            await press.ConfigureAwait(false);
             await page.WaitForTimeoutAsync(hold).ConfigureAwait(false);
         }
 
         for (var i = 1; i <= steps; i++)
         {
-            await TouchAsync("touchMove", (fromX + ((toX - fromX) * i / steps), fromY + ((toY - fromY) * i / steps))).ConfigureAwait(false);
+            await Task.WhenAll(press, SendTouchAsync(session, "touchMove", (fromX + ((toX - fromX) * i / steps), fromY + ((toY - fromY) * i / steps)))).ConfigureAwait(false);
             await page.WaitForTimeoutAsync(16).ConfigureAwait(false);
         }
 
-        await TouchAsync("touchEnd").ConfigureAwait(false);
+        await Task.WhenAll(press, SendTouchAsync(session, "touchEnd")).ConfigureAwait(false);
     }
 
     public ILocator MenuItem(string label) => page.Locator(".mussel-gantt-menu-item", new() { HasText = label });
@@ -280,6 +281,9 @@ public sealed class SamplePage(IBrowserContext context, IPage page, Func<string>
             await context.DisposeAsync().ConfigureAwait(false);
         }
     }
+
+    private static Task<JsonElement?> SendTouchAsync(ICDPSession session, string type, params (double X, double Y)[] points) =>
+        session.SendAsync("Input.dispatchTouchEvent", new Dictionary<string, object> { ["type"] = type, ["touchPoints"] = points.Select(static (x, i) => new Dictionary<string, object> { ["x"] = x.X, ["y"] = x.Y, ["id"] = i }).ToArray() });
 
     private async Task DumpAsync(string folder)
     {

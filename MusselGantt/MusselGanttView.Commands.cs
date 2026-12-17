@@ -71,8 +71,8 @@ public sealed partial class MusselGanttView
         Add(registry, GanttCommands.Expand, ["Alt+Shift+Plus"], x => Groups(x).Any(collapsed.Contains), x => ToggleGroupsAsync(Groups(x), false));
         Add(registry, GanttCommands.Collapse, ["Alt+Shift+Minus"], x => Groups(x).Any(id => !collapsed.Contains(id)), x => ToggleGroupsAsync(Groups(x), true));
         Add(registry, GanttCommands.ExpandAll, ["Alt+Shift+Multiply"], _ => ByResource ? !collapsedResources.IsEmpty : !collapsed.IsEmpty, _ => ByResource ? SetCollapsedResourcesAsync([]) : SetCollapsedAsync([]));
-        Add(registry, GanttCommands.CollapseAll, [], _ => ByResource ? ResourceParents().Any() : AllGroups().Any(), _ => ByResource ? SetCollapsedResourcesAsync(ResourceParents()) : SetCollapsedAsync([.. AllGroups()]));
-        Add(registry, GanttCommands.ExpandToLevel, [], _ => ByResource ? ResourceParents().Any() : AllGroups().Any(), x => ByResource ? SetCollapsedResourcesAsync(ResourceParents().Where(id => ResourceLevel(id) + 1 >= LevelOf(x))) : SetCollapsedAsync([.. AllGroups().Where(id => Gantt.Snapshot.GetLevel(id) + 1 >= LevelOf(x))]));
+        Add(registry, GanttCommands.CollapseAll, [], _ => ByResource ? ResourceParents().Any() : Gantt.Snapshot.HasGroups, _ => ByResource ? SetCollapsedResourcesAsync(ResourceParents()) : SetCollapsedAsync([.. AllGroups()]));
+        Add(registry, GanttCommands.ExpandToLevel, [], _ => ByResource ? ResourceParents().Any() : Gantt.Snapshot.HasGroups, x => ByResource ? SetCollapsedResourcesAsync(ResourceParents().Where(id => ResourceLevel(id) + 1 >= LevelOf(x))) : SetCollapsedAsync([.. AllGroups().Where(id => Gantt.Snapshot.GetLevel(id) + 1 >= LevelOf(x))]));
         Add(registry, GanttCommands.TaskInformation, ["Shift+F2"], x => x.Selection.TaskIds.Count == 1, static _ => Task.CompletedTask, requiresReplacement: true);
         Add(registry, GanttCommands.MoveEarlier, ["Alt+ArrowLeft"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, -1));
         Add(registry, GanttCommands.MoveLater, ["Alt+ArrowRight"], x => CanNudge(x, false), x => NudgeAsync(x, GanttOperation.Move, 1));
@@ -210,55 +210,42 @@ public sealed partial class MusselGanttView
         return (roots.Count > 0) && roots.SelectMany(Family).All(id => Allows(id, GanttTaskPermissions.Other)) && roots.Any(id => feasible(current, id));
     }
 
-    private static int SiblingIndex(GanttSnapshot snapshot, string id, out int count)
-    {
-        var task = snapshot.Find(id)!;
-        var siblings = task.ParentId is { } parentId ? snapshot.GetChildren(parentId) : snapshot.TopLevel;
-        count = siblings.Length;
-        for (var i = 0; i < siblings.Length; i++)
-        {
-            if (String.Equals(siblings[i].Id, id, StringComparison.Ordinal))
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
     private static bool CanIndent(GanttSnapshot snapshot, string id)
     {
-        var index = SiblingIndex(snapshot, id, out _);
-        if (index <= 0)
+        if ((snapshot.RowOf(id) is not (>= 0 and var row)) || (snapshot.PositionAt(row) is not (> 1 and var position)))
         {
             return false;
         }
 
-        var parentId = snapshot.Find(id)!.ParentId;
-        var parent = (parentId is null ? snapshot.TopLevel : snapshot.GetChildren(parentId))[index - 1];
-        return (parent.Kind != GanttTaskKind.Milestone) && !Joins(snapshot, [parent.Id], Subtree(snapshot, id)) && !FinishBoundInto(snapshot, parent.Id);
+        var parent = snapshot.SiblingRowAt(row, position - 1);
+        return (snapshot.Tasks[parent].Kind != GanttTaskKind.Milestone) && !Joins(snapshot, parent, row, row + snapshot.SizeAt(row)) && !FinishBoundInto(snapshot, parent);
     }
 
     private static bool CanOutdent(GanttSnapshot snapshot, string id)
     {
-        if (snapshot.Find(id)?.ParentId is not { } parentId)
+        if ((snapshot.RowOf(id) is not (>= 0 and var row)) || (snapshot.ParentAt(row) is not (>= 0 and var parent)))
         {
             return false;
         }
 
-        var siblings = snapshot.GetChildren(parentId);
-        var following = siblings.SkipWhile(x => !String.Equals(x.Id, id, StringComparison.Ordinal)).Skip(1).SelectMany(x => Subtree(snapshot, x.Id)).ToList();
-        return (following.Count == 0) || (!Joins(snapshot, [id], following) && !FinishBoundInto(snapshot, id));
+        var first = row + snapshot.SizeAt(row);
+        var end = parent + snapshot.SizeAt(parent);
+        return (first == end) || ((snapshot.Tasks[row].Kind != GanttTaskKind.Milestone) && !Joins(snapshot, row, first, end) && !FinishBoundInto(snapshot, row));
     }
 
-    private static IEnumerable<string> Subtree(GanttSnapshot snapshot, string id) => [id, .. snapshot.GetDescendants(id).Select(static x => x.Id)];
-
-    private static bool Joins(GanttSnapshot snapshot, IEnumerable<string> upper, IEnumerable<string> lower)
+    private static bool Joins(GanttSnapshot snapshot, int row, int first, int end)
     {
-        var lowered = new HashSet<string>(lower, StringComparer.Ordinal);
-        foreach (var id in upper)
+        foreach (var link in snapshot.IncomingAt(row))
         {
-            if (snapshot.GetPredecessors(id).Any(x => lowered.Contains(x.PredecessorId)) || snapshot.GetSuccessors(id).Any(x => lowered.Contains(x.SuccessorId)))
+            if ((snapshot.RowOf(link.From) is var from) && (from >= first) && (from < end))
+            {
+                return true;
+            }
+        }
+
+        foreach (var link in snapshot.OutgoingAt(row))
+        {
+            if ((snapshot.RowOf(link.To) is var to) && (to >= first) && (to < end))
             {
                 return true;
             }
@@ -267,12 +254,27 @@ public sealed partial class MusselGanttView
         return false;
     }
 
-    private static bool FinishBoundInto(GanttSnapshot snapshot, string id) =>
-        !snapshot.HasChildren(id) && snapshot.GetPredecessors(id).Any(static x => x.Type is GanttDependencyType.FinishToFinish or GanttDependencyType.StartToFinish);
+    private static bool FinishBoundInto(GanttSnapshot snapshot, int row)
+    {
+        if (snapshot.SizeAt(row) > 1)
+        {
+            return false;
+        }
 
-    private static bool CanMoveUp(GanttSnapshot snapshot, string id) => SiblingIndex(snapshot, id, out _) > 0;
+        foreach (var link in snapshot.IncomingAt(row))
+        {
+            if (SnapshotEditor.IsFinishBound(link.Dependency.Type))
+            {
+                return true;
+            }
+        }
 
-    private static bool CanMoveDown(GanttSnapshot snapshot, string id) => (SiblingIndex(snapshot, id, out var count) is >= 0 and var index) && (index < count - 1);
+        return false;
+    }
+
+    private static bool CanMoveUp(GanttSnapshot snapshot, string id) => (snapshot.RowOf(id) is >= 0 and var row) && (snapshot.PositionAt(row) > 1);
+
+    private static bool CanMoveDown(GanttSnapshot snapshot, string id) => (snapshot.RowOf(id) is >= 0 and var row) && (snapshot.PositionAt(row) < snapshot.SiblingCountAt(row));
 
     private async Task ArrangeAsync(GanttCommandContext context, Action<SnapshotEditor, string> arrange, Func<GanttSnapshot, string, bool> feasible, bool reverse)
     {
@@ -369,7 +371,7 @@ public sealed partial class MusselGanttView
     private IEnumerable<string> ResourceParents()
     {
         var current = Gantt.Snapshot;
-        return current.Resources.Where(x => current.HasChildResources(x.Id) || (current.AssignedRowsOf(x.Id).Count > 0)).Select(static x => x.Id);
+        return current.Resources.Where(x => current.HasChildResources(x.Id) || current.HasAssignedRows(x.Id)).Select(static x => x.Id);
     }
 
     private int ResourceLevel(string id)
@@ -400,7 +402,7 @@ public sealed partial class MusselGanttView
 
         collapsed = next;
         StateHasChanged();
-        await NotifyAsync(CollapsedIdsChanged, collapsed).ConfigureAwait(true);
+        await NotifyCollapsedAsync().ConfigureAwait(true);
         Prepare();
         await PruneSelectionAsync().ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
@@ -416,7 +418,7 @@ public sealed partial class MusselGanttView
 
         collapsedResources = next;
         StateHasChanged();
-        await NotifyAsync(CollapsedResourceIdsChanged, collapsedResources).ConfigureAwait(true);
+        await NotifyCollapsedResourcesAsync().ConfigureAwait(true);
         Prepare();
         await PruneSelectionAsync().ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
@@ -834,13 +836,18 @@ public sealed partial class MusselGanttView
 
         columns = [.. columns.Select(x => ReferenceEquals(x, column) ? x with { Visible = visible } : x)];
         StateHasChanged();
-        await NotifyAsync(ColumnsChanged, columns).ConfigureAwait(true);
+        await NotifyColumnsAsync().ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
     }
 
     private async Task ToggleTaskPathAsync()
     {
         showTaskPath = !showTaskPath;
+        if (IsBound(ShowTaskPathChanged, nameof(ShowTaskPath)))
+        {
+            taskPathParameter = showTaskPath;
+        }
+
         StateHasChanged();
         await NotifyAsync(ShowTaskPathChanged, showTaskPath).ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
@@ -849,6 +856,11 @@ public sealed partial class MusselGanttView
     private async Task ToggleCriticalPathAsync()
     {
         showCriticalPath = !showCriticalPath;
+        if (IsBound(ShowCriticalPathChanged, nameof(ShowCriticalPath)))
+        {
+            criticalPathParameter = showCriticalPath;
+        }
+
         StateHasChanged();
         await NotifyAsync(ShowCriticalPathChanged, showCriticalPath).ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
@@ -858,6 +870,11 @@ public sealed partial class MusselGanttView
     {
         HoldAnchor();
         viewMode = ByResource ? GanttViewMode.Tasks : GanttViewMode.Resources;
+        if (IsBound(ViewModeChanged, nameof(ViewMode)))
+        {
+            viewModeParameter = viewMode;
+        }
+
         StateHasChanged();
         await NotifyAsync(ViewModeChanged, viewMode).ConfigureAwait(true);
         Prepare();
@@ -868,6 +885,11 @@ public sealed partial class MusselGanttView
     private async Task ToggleBaselineAsync()
     {
         showBaseline = !showBaseline;
+        if (IsBound(ShowBaselineChanged, nameof(ShowBaseline)))
+        {
+            baselineShownParameter = showBaseline;
+        }
+
         StateHasChanged();
         await NotifyAsync(ShowBaselineChanged, showBaseline).ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
@@ -876,6 +898,11 @@ public sealed partial class MusselGanttView
     private async Task ToggleChangePreviewAsync()
     {
         showChangePreview = !showChangePreview;
+        if (IsBound(ShowChangePreviewChanged, nameof(ShowChangePreview)))
+        {
+            changePreviewParameter = showChangePreview;
+        }
+
         await NotifyAsync(ShowChangePreviewChanged, showChangePreview).ConfigureAwait(true);
         await RefreshCommandsAsync().ConfigureAwait(true);
     }

@@ -91,6 +91,31 @@ public sealed class CriticalPathTests
     }
 
     [Fact]
+    public void LinksFromTheStartOfAGroupOnlyLimitTheTasksThatStartWithIt()
+    {
+        var gantt = Create(
+            Task("g", Nov(2), Nov(2)),
+            Task("a", Nov(2), Nov(3), "g"),
+            Task("b", Nov(4), Nov(5), "g"),
+            Task("c", Nov(3), Nov(10)));
+        gantt.Connect(Link("g", "c", GanttDependencyType.StartToStart));
+
+        Assert.Equal([1, 3], Slack(gantt.Snapshot.GetCriticalPath(0, false), "a", "b"));
+    }
+
+    [Fact]
+    public void GroupsCountTheSlackInTheDaysOfTheProjectCalendar()
+    {
+        var gantt = new Gantt();
+        gantt.SetCalendars([GanttCalendar.Default, new GanttCalendar { Id = "every", WeekDays = [] }], GanttCalendar.Default.Id);
+        gantt.Add(Task("g", Nov(2), Nov(2)));
+        gantt.Add(Task("a", Nov(5), Nov(6), "g") with { CalendarId = "every" });
+        gantt.Add(Task("z", Nov(2), Nov(10)));
+
+        Assert.Equal([2, 4], Slack(gantt.Snapshot.GetCriticalPath(0, false), "g", "a"));
+    }
+
+    [Fact]
     public void AViolatedDependencyGivesNegativeSlack()
     {
         var gantt = Create(

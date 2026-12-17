@@ -89,7 +89,7 @@ internal static class TextFormats
     };
 
     public static string Predecessors(GanttSnapshot snapshot, string taskId, GanttNumbering numbering, GanttLanguage language) =>
-        Predecessors(snapshot, snapshot.PredecessorsOf(taskId), numbering, language);
+        Predecessors(snapshot, snapshot.GetPredecessors(taskId), numbering, language);
 
     public static string Predecessors(GanttSnapshot snapshot, IReadOnlyList<GanttDependency> list, GanttNumbering numbering, GanttLanguage language)
     {

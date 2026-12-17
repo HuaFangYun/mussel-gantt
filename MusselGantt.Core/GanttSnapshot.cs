@@ -1,21 +1,23 @@
 namespace MusselGantt;
 
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
-using System.Globalization;
-using System.Text;
 
 using MusselGantt.Internal;
 
-public sealed class GanttSnapshot
+public sealed class GanttSnapshot : IElementReader
 {
+    private const int SpareNumbers = 1024;
+
+    private SnapshotIndex? index;
+
     internal GanttSnapshot(
         long version,
         ImmutableArray<GanttTask> tasks,
         ImmutableArray<GanttDependency> dependencies,
         ImmutableArray<GanttResource> resources,
         CalendarIndex calendars,
-        DateTime? statusDate)
+        DateTime? statusDate,
+        SnapshotIndex? index = null)
     {
         Version = version;
         Tasks = tasks;
@@ -23,6 +25,7 @@ public sealed class GanttSnapshot
         Resources = resources;
         CalendarIndex = calendars;
         StatusDate = statusDate;
+        this.index = index;
     }
 
     public long Version { get; }
@@ -41,61 +44,60 @@ public sealed class GanttSnapshot
 
     public ImmutableArray<GanttTask> TopLevel => Index.TopLevel;
 
-    public DateTime? Start => Index.Totals.Start;
+    public DateTime? Start => Tasks.IsEmpty ? null : Index.Tasks[TaskTable.Root].Span.Start;
 
-    public DateTime? Finish => Index.Totals.Finish;
+    public DateTime? Finish => Tasks.IsEmpty ? null : Index.Tasks[TaskTable.Root].Span.Finish;
 
-    public int Progress => Index.Totals.Progress;
+    public int Progress => Index.Tasks[TaskTable.Root].Totals.Progress;
 
     public ImmutableArray<GanttViolation> Violations => Index.Violations;
 
     internal static GanttSnapshot Empty { get; } = new(0, [], [], [], CalendarIndex.Default, null);
 
-    private static IReadOnlyList<GanttDependency> NoDependencies { get; } = [];
-
     internal CalendarIndex CalendarIndex { get; }
 
     internal WorkCalendar Work => CalendarIndex.ProjectWork;
 
-    private Lookup Index => field ??= new Lookup(this);
+    internal SnapshotIndex Index => index ??= SnapshotIndex.Of(Tasks, Dependencies, Resources, CalendarIndex);
 
-    public GanttTask? Find(string id) => Index.Rows.TryGetValue(id, out var row) ? Tasks[row] : null;
+    internal bool IsSparse => Index.Tasks.Numbers.Count > (2 * Tasks.Length) + SpareNumbers;
 
-    public bool Contains(string id) => Index.Rows.ContainsKey(id);
+    internal bool HasGroups => Index.Tasks[TaskTable.Root].Children.Count < Tasks.Length;
 
-    public GanttTask? GetParent(string id) => (Find(id) is { ParentId: { } parentId }) ? Find(parentId) : null;
+    public GanttTask? Find(string id) => Index.Tasks.Find(id)?.Task;
 
-    public ImmutableArray<GanttTask> GetChildren(string id) => Index.Children.TryGetValue(id, out var children) ? [.. children] : [];
+    public bool Contains(string id) => Index.Tasks.Find(id) is not null;
 
-    public bool HasChildren(string id) => Index.Children.ContainsKey(id);
+    public GanttTask? GetParent(string id) => Index.Tasks.Find(id) is { Parent: > TaskTable.Root and var parent } ? Index.Tasks[parent].Task : null;
+
+    public ImmutableArray<GanttTask> GetChildren(string id) => Index.Tasks.SlotOf(id) is >= 0 and var slot ? Index.ChildrenOf(slot) : [];
+
+    public bool HasChildren(string id) => Index.Tasks.Find(id) is { IsGroup: true };
 
     public ImmutableArray<GanttTask> GetAncestors(string id)
     {
         var builder = ImmutableArray.CreateBuilder<GanttTask>();
-        var current = GetParent(id);
-        while ((current is not null) && (builder.Count < Tasks.Length))
+        for (var parent = Index.Tasks.Find(id)?.Parent ?? TaskTable.Root; parent != TaskTable.Root; parent = Index.Tasks[parent].Parent)
         {
-            builder.Add(current);
-            current = GetParent(current.Id);
+            builder.Add(Index.Tasks[parent].Task);
         }
 
         return builder.ToImmutable();
     }
 
-    public ImmutableArray<GanttTask> GetDescendants(string id) =>
-        Index.Rows.TryGetValue(id, out var row) ? Tasks.Slice(row + 1, Index.Sizes[row] - 1) : [];
+    public ImmutableArray<GanttTask> GetDescendants(string id) => RowOf(id) is >= 0 and var row ? Tasks.Slice(row + 1, SizeAt(row) - 1) : [];
 
-    public int GetLevel(string id) => Index.Rows.TryGetValue(id, out var row) ? Index.Levels[row] : -1;
+    public int GetLevel(string id) => Index.Tasks.Find(id)?.Level ?? -1;
 
-    public int GetRowNumber(string id) => Index.Rows.TryGetValue(id, out var row) ? row + 1 : 0;
+    public int GetRowNumber(string id) => RowOf(id) + 1;
 
-    public string? GetWbsNumber(string id) => Index.Rows.TryGetValue(id, out var row) ? Index.Wbs[row] : null;
+    public string? GetWbsNumber(string id) => Index.Tasks.SlotOf(id) is >= 0 and var slot ? Index.WbsOf(slot) : null;
 
     public GanttTask? FindByRowNumber(int number) => (number >= 1) && (number <= Tasks.Length) ? Tasks[number - 1] : null;
 
-    public GanttTask? FindByWbsNumber(string number) => Index.WbsRows.TryGetValue(number, out var row) ? Tasks[row] : null;
+    public GanttTask? FindByWbsNumber(string number) => Index.FindWbs(number) is >= 0 and var slot ? Index.Tasks[slot].Task : null;
 
-    public double GetDuration(string id) => Find(id) is { } task ? DurationOf(task) : 0;
+    public double GetDuration(string id) => RowOf(id) is >= 0 and var row ? DurationAt(row) : 0;
 
     public TimeSpan GetWorkingTime(string id) => (Find(id) is { Kind: GanttTaskKind.Task } task) ? WorkOf(task).WorkingTime(task.Start, task.Finish) : TimeSpan.Zero;
 
@@ -107,21 +109,21 @@ public sealed class GanttSnapshot
     };
 
     public GanttDependency? FindDependency(string predecessorId, string successorId) =>
-        Index.Dependencies.GetValueOrDefault(new GanttDependencyKey(predecessorId, successorId));
+        Index.Tasks.LinkOf(new GanttDependencyKey(predecessorId, successorId))?.Dependency;
 
-    public ImmutableArray<GanttDependency> GetPredecessors(string id) => Index.Predecessors.TryGetValue(id, out var list) ? [.. list] : [];
+    public ImmutableArray<GanttDependency> GetPredecessors(string id) => Index.Tasks.Find(id) is { } node ? DependenciesOf(node.Incoming.Items) : [];
 
-    public ImmutableArray<GanttDependency> GetSuccessors(string id) => Index.Successors.TryGetValue(id, out var list) ? [.. list] : [];
+    public ImmutableArray<GanttDependency> GetSuccessors(string id) => Index.Tasks.Find(id) is { } node ? DependenciesOf(node.Outgoing.Items) : [];
 
-    public ImmutableArray<GanttViolation> GetTaskViolations(string taskId) => Index.ViolationsOf(taskId);
+    public ImmutableArray<GanttViolation> GetTaskViolations(string taskId) => Index.Tasks.SlotOf(taskId) is >= 0 and var slot ? Index.ViolationsOf(slot) : [];
 
     public GanttScheduleStatus GetScheduleStatus(string taskId, DateTime asOf) =>
-        Index.Rows.TryGetValue(taskId, out var row) ? ScheduleAt(row, asOf) : ScheduleRules.OnSchedule;
+        RowOf(taskId) is >= 0 and var row ? ScheduleAt(row, asOf) : ScheduleRules.OnSchedule;
 
     public GanttScheduleStatus GetScheduleStatus(DateTime asOf) =>
         (Start is { } start) && (Finish is { } finish) ? ScheduleRules.Schedule(Work, start, finish, Work.Days(start, finish), false, Progress, asOf) : ScheduleRules.OnSchedule;
 
-    public GanttTaskPath GetTaskPath(string taskId) => Index.Rows.TryGetValue(taskId, out var row) ? TaskPaths.Find(this, row) : GanttTaskPath.Empty;
+    public GanttTaskPath GetTaskPath(string taskId) => RowOf(taskId) is >= 0 and var row ? TaskPaths.Find(this, row) : GanttTaskPath.Empty;
 
     public GanttCriticalPath GetCriticalPath(int slackLimit, bool multipleCriticalPaths) => CriticalPaths.Find(this, slackLimit, multipleCriticalPaths);
 
@@ -143,21 +145,31 @@ public sealed class GanttSnapshot
 
     public GanttBaselineComparison CompareWith(GanttSnapshot baseline) => new(this, baseline);
 
-    public GanttResource? FindResource(string id) => Index.Resources.GetValueOrDefault(id);
+    public GanttResource? FindResource(string id) => Index.Resources.Find(id);
 
     public GanttCalendar? FindCalendar(string id) => CalendarIndex.Find(id);
 
     public ImmutableArray<GanttResource> GetAssignedResources(string taskId) =>
         Find(taskId) is { } task ? [.. task.Assignments.Select(x => FindResource(x.ResourceId)).OfType<GanttResource>()] : [];
 
-    public ImmutableArray<GanttTask> GetAssignedTasks(string resourceId) => Index.TasksByResource.TryGetValue(resourceId, out var list) ? [.. list] : [];
+    public ImmutableArray<GanttTask> GetAssignedTasks(string resourceId)
+    {
+        var slots = Index.AssignedTo(resourceId);
+        var builder = ImmutableArray.CreateBuilder<GanttTask>(slots.Length);
+        foreach (var slot in slots)
+        {
+            builder.Add(Index.Tasks[slot].Task);
+        }
 
-    public ImmutableArray<GanttResource> GetChildResources(string id) => Index.ChildResources.TryGetValue(id, out var list) ? [.. list] : [];
+        return builder.MoveToImmutable();
+    }
+
+    public ImmutableArray<GanttResource> GetChildResources(string id) => Index.Resources.ChildrenOf(id);
 
     public GanttResourceLoad GetResourceLoad(string resourceId, DateTime start, DateTime end) => ResourceLoads.Of(this, resourceId, start, end);
 
     public ImmutableDictionary<string, GanttTaskColor> GetColors(GanttColorMode mode, int autoLevel, int paletteSize) =>
-        GanttColors.Resolve(this, mode, autoLevel, paletteSize);
+        new GanttColors(this, new ColorOptions(mode, autoLevel, paletteSize)).ToDictionary();
 
     public ImmutableDictionary<string, GanttTaskColor> GetResourceColors(int paletteSize) => GanttColors.ResourceColors(this, paletteSize);
 
@@ -173,403 +185,90 @@ public sealed class GanttSnapshot
 
     public DateOnly GetPreviousWorkingDay(DateOnly date) => Work.Add(date, -1);
 
-    internal bool IsViolated(GanttDependencyKey key) => Index.IsViolated(key);
+    internal bool IsViolated(GanttLink link) => Index.IsViolated(link);
 
-    internal int RowOf(string id) => Index.Rows.GetValueOrDefault(id, -1);
+    internal int RowOf(string id) => RowOf(Index.Tasks.SlotOf(id));
 
-    internal IReadOnlyList<GanttDependency> PredecessorsOf(string id) => Index.Predecessors.GetValueOrDefault(id) ?? NoDependencies;
+    internal int RowOf(int slot) => Index.Rows.RowOf(slot);
 
-    internal IReadOnlyList<GanttDependency> SuccessorsOf(string id) => Index.Successors.GetValueOrDefault(id) ?? NoDependencies;
+    internal ReadOnlySpan<GanttLink> IncomingAt(int row) => NodeAt(row).Incoming.Items;
 
-    internal int ParentAt(int row) => Index.ParentOf(row);
+    internal ReadOnlySpan<GanttLink> OutgoingAt(int row) => NodeAt(row).Outgoing.Items;
 
-    internal int SizeAt(int row) => Index.Sizes[row];
+    internal int ParentAt(int row) => RowOf(NodeAt(row).Parent);
 
-    internal int PositionAt(int row) => Index.Positions[row];
+    internal int SizeAt(int row) => NodeAt(row).Size;
 
-    internal int SiblingCountAt(int row) => Index.SiblingCount(row);
+    internal int PositionAt(int row) => Index.PositionOf(Index.Rows.SlotAt(row));
 
-    internal int LevelAt(int row) => Index.Levels[row];
+    internal int SiblingCountAt(int row) => Index.Tasks[NodeAt(row).Parent].Children.Count;
 
-    internal double DurationAt(int row) => DurationOf(Tasks[row]);
+    internal int SiblingRowAt(int row, int position) => RowOf(Index.Tasks[NodeAt(row).Parent].Children[position - 1]);
 
-    internal WorkCalendar WorkOf(GanttTask task) => CalendarIndex.WorkOf(task, HasChildren(task.Id), Index.Resources);
+    internal int LevelAt(int row) => NodeAt(row).Level;
 
-    internal WorkCalendar WorkAt(int row) => Index.RowWorks[row] ??= CalendarIndex.WorkOf(Tasks[row], SizeAt(row) > 1, Index.Resources);
+    internal double DurationAt(int row) => ScheduleRules.Duration(WorkAt(row), Tasks[row]);
 
-    internal IReadOnlyList<(int Row, int Units)> AssignedRowsOf(string resourceId) => Index.RowsByResource.GetValueOrDefault(resourceId) ?? [];
+    internal WorkCalendar WorkOf(GanttTask task) => CalendarIndex.WorkOf(task, HasChildren(task.Id), Index.Resources.ById);
 
-    internal bool HasChildResources(string id) => Index.ChildResources.ContainsKey(id);
+    internal WorkCalendar WorkAt(int row) => Index.WorkAt(Index.Rows.SlotAt(row));
 
-    internal IReadOnlyList<GanttResource> ChildResourcesOf(string id) => Index.ChildResources.GetValueOrDefault(id) ?? [];
+    internal List<(int Row, int Units)> AssignedRowsOf(string resourceId)
+    {
+        var result = new List<(int Row, int Units)>();
+        foreach (var slot in Index.AssignedTo(resourceId))
+        {
+            var node = Index.Tasks[slot];
+            if (!node.IsGroup)
+            {
+                result.Add((RowOf(slot), node.Task.Assignments.First(x => String.Equals(x.ResourceId, resourceId, StringComparison.Ordinal)).Units));
+            }
+        }
+
+        return result;
+    }
+
+    internal bool HasAssignedRows(string resourceId)
+    {
+        foreach (var slot in Index.AssignedTo(resourceId))
+        {
+            if (!Index.Tasks[slot].IsGroup)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal bool HasChildResources(string id) => !Index.Resources.ChildrenOf(id).IsEmpty;
 
     internal WorkCalendar LagWorkOf(GanttTask task) => HasChildren(task.Id) ? Work : CalendarIndex.Of(task.CalendarId);
 
     internal GanttScheduleStatus ScheduleAt(int row, DateTime asOf)
     {
         var task = Tasks[row];
-        return ScheduleRules.Schedule(WorkAt(row), task.Start, task.Finish, DurationOf(task), task.Kind == GanttTaskKind.Milestone, task.Progress, asOf);
+        return ScheduleRules.Schedule(WorkAt(row), task.Start, task.Finish, DurationAt(row), task.Kind == GanttTaskKind.Milestone, task.Progress, asOf);
     }
 
-    internal GanttSnapshot WithVersion(long version) => new(version, Tasks, Dependencies, Resources, CalendarIndex, StatusDate);
+    internal List<int>? DifferingFrom(GanttSnapshot other) =>
+        ReferenceEquals(Index.Tasks.Numbers, other.Index.Tasks.Numbers) ? Index.Tasks.Differing(other.Index.Tasks) : null;
 
-    private double DurationOf(GanttTask task) => ScheduleRules.Duration(WorkOf(task), task);
+    internal GanttSnapshot WithVersion(long version) => new(version, Tasks, Dependencies, Resources, CalendarIndex, StatusDate, index);
 
-    private sealed record ProjectTotals(DateTime? Start, DateTime? Finish, int Progress);
+    internal GanttSnapshot Compacted() =>
+        new(Version, Tasks, Dependencies, Resources, CalendarIndex, StatusDate, SnapshotIndex.Of(Tasks, Dependencies, Resources, CalendarIndex, Index.Links));
 
-    private sealed class Lookup
+    private static ImmutableArray<GanttDependency> DependenciesOf(ReadOnlySpan<GanttLink> links)
     {
-        private readonly GanttSnapshot snapshot;
-
-        private readonly int[] parents;
-
-        private readonly Dictionary<GanttDependencyKey, int> order = [];
-
-        private readonly ConcurrentDictionary<string, ImmutableArray<GanttViolation>> taskViolations = new(StringComparer.Ordinal);
-
-        private readonly ConcurrentDictionary<GanttDependencyKey, bool> dependencyViolations = new();
-
-        public Lookup(GanttSnapshot snapshot)
+        var builder = ImmutableArray.CreateBuilder<GanttDependency>(links.Length);
+        foreach (var link in links)
         {
-            this.snapshot = snapshot;
-            var tasks = snapshot.Tasks;
-            Rows = new Dictionary<string, int>(tasks.Length, StringComparer.Ordinal);
-            Levels = new int[tasks.Length];
-            Sizes = new int[tasks.Length];
-            Positions = new int[tasks.Length];
-            parents = new int[tasks.Length];
-            var top = ImmutableArray.CreateBuilder<GanttTask>();
-            for (var i = 0; i < tasks.Length; i++)
-            {
-                var task = tasks[i];
-                Rows[task.Id] = i;
-                if ((task.ParentId is { } parentId) && Rows.TryGetValue(parentId, out var parent))
-                {
-                    parents[i] = parent;
-                    Levels[i] = Levels[parent] + 1;
-                    Add(Children, parentId, task);
-                    Positions[i] = Children[parentId].Count;
-                }
-                else
-                {
-                    parents[i] = -1;
-                    top.Add(task);
-                    Positions[i] = top.Count;
-                }
-            }
-
-            for (var i = tasks.Length - 1; i >= 0; i--)
-            {
-                Sizes[i]++;
-                if (parents[i] >= 0)
-                {
-                    Sizes[parents[i]] += Sizes[i];
-                }
-            }
-
-            TopLevel = top.ToImmutable();
-            foreach (var dependency in snapshot.Dependencies)
-            {
-                order[dependency.Key] = order.Count;
-                Dependencies[dependency.Key] = dependency;
-                Add(Predecessors, dependency.SuccessorId, dependency);
-                Add(Successors, dependency.PredecessorId, dependency);
-            }
-
-            foreach (var resource in snapshot.Resources)
-            {
-                Resources[resource.Id] = resource;
-            }
+            builder.Add(link.Dependency);
         }
 
-        public Dictionary<string, int> Rows { get; }
-
-        public int[] Levels { get; }
-
-        public int[] Sizes { get; }
-
-        public int[] Positions { get; }
-
-        public Dictionary<string, List<GanttTask>> Children { get; } = new(StringComparer.Ordinal);
-
-        public ImmutableArray<GanttTask> TopLevel { get; }
-
-        public Dictionary<GanttDependencyKey, GanttDependency> Dependencies { get; } = [];
-
-        public Dictionary<string, List<GanttDependency>> Predecessors { get; } = new(StringComparer.Ordinal);
-
-        public Dictionary<string, List<GanttDependency>> Successors { get; } = new(StringComparer.Ordinal);
-
-        public Dictionary<string, GanttResource> Resources { get; } = new(StringComparer.Ordinal);
-
-        public string[] Wbs => field ??= BuildWbs();
-
-        public Dictionary<string, int> WbsRows => field ??= BuildWbsRows();
-
-        public Dictionary<string, List<GanttTask>> TasksByResource => field ??= BuildTasksByResource();
-
-        public Dictionary<string, List<(int Row, int Units)>> RowsByResource => field ??= BuildRowsByResource();
-
-        public Dictionary<string, List<GanttResource>> ChildResources => field ??= BuildChildResources();
-
-        public WorkCalendar?[] RowWorks => field ??= new WorkCalendar?[snapshot.Tasks.Length];
-
-        public ProjectTotals Totals => field ??= BuildTotals();
-
-        public ImmutableArray<GanttViolation> Violations
-        {
-            get
-            {
-                if (field.IsDefault)
-                {
-                    field = BuildViolations();
-                }
-
-                return field;
-            }
-        }
-
-        private static void Add<TKey, TValue>(Dictionary<TKey, List<TValue>> map, TKey key, TValue value)
-            where TKey : notnull
-        {
-            if (!map.TryGetValue(key, out var list))
-            {
-                list = [];
-                map[key] = list;
-            }
-
-            list.Add(value);
-        }
-
-        public ImmutableArray<GanttViolation> ViolationsOf(string taskId) =>
-            Rows.TryGetValue(taskId, out var row) && IsLeaf(row)
-                ? taskViolations.GetOrAdd(taskId, static (_, state) => state.Lookup.BuildTaskViolations(state.Row), (Lookup: this, Row: row))
-                : [];
-
-        public bool IsViolated(GanttDependencyKey key) =>
-            dependencyViolations.GetOrAdd(key, static (dependencyKey, lookup) => lookup.BuildIsViolated(dependencyKey), this);
-
-        public int SiblingCount(int row) => parents[row] >= 0 ? Children[snapshot.Tasks[parents[row]].Id].Count : TopLevel.Length;
-
-        public int ParentOf(int row) => parents[row];
-
-        private bool IsLeaf(int row) => Sizes[row] == 1;
-
-        private string[] BuildWbs()
-        {
-            var tasks = snapshot.Tasks;
-            var numbers = new string[tasks.Length];
-            var counters = new List<int>();
-            var builder = new StringBuilder();
-            for (var i = 0; i < tasks.Length; i++)
-            {
-                var level = Levels[i];
-                if (counters.Count > level + 1)
-                {
-                    counters.RemoveRange(level + 1, counters.Count - level - 1);
-                }
-
-                while (counters.Count < level + 1)
-                {
-                    counters.Add(0);
-                }
-
-                counters[level]++;
-                builder.Clear();
-                for (var j = 0; j <= level; j++)
-                {
-                    if (j > 0)
-                    {
-                        builder.Append('.');
-                    }
-
-                    builder.Append(counters[j].ToString(CultureInfo.InvariantCulture));
-                }
-
-                numbers[i] = builder.ToString();
-            }
-
-            return numbers;
-        }
-
-        private Dictionary<string, int> BuildWbsRows()
-        {
-            var rows = new Dictionary<string, int>(Wbs.Length, StringComparer.Ordinal);
-            for (var i = 0; i < Wbs.Length; i++)
-            {
-                rows[Wbs[i]] = i;
-            }
-
-            return rows;
-        }
-
-        private Dictionary<string, List<GanttTask>> BuildTasksByResource()
-        {
-            var map = new Dictionary<string, List<GanttTask>>(StringComparer.Ordinal);
-            foreach (var task in snapshot.Tasks)
-            {
-                foreach (var assignment in task.Assignments)
-                {
-                    Add(map, assignment.ResourceId, task);
-                }
-            }
-
-            return map;
-        }
-
-        private Dictionary<string, List<(int Row, int Units)>> BuildRowsByResource()
-        {
-            var map = new Dictionary<string, List<(int Row, int Units)>>(StringComparer.Ordinal);
-            for (var row = 0; row < snapshot.Tasks.Length; row++)
-            {
-                if (!IsLeaf(row))
-                {
-                    continue;
-                }
-
-                foreach (var assignment in snapshot.Tasks[row].Assignments)
-                {
-                    Add(map, assignment.ResourceId, (row, assignment.Units));
-                }
-            }
-
-            return map;
-        }
-
-        private Dictionary<string, List<GanttResource>> BuildChildResources()
-        {
-            var map = new Dictionary<string, List<GanttResource>>(StringComparer.Ordinal);
-            foreach (var resource in snapshot.Resources)
-            {
-                if (resource.ParentId is { } parentId)
-                {
-                    Add(map, parentId, resource);
-                }
-            }
-
-            return map;
-        }
-
-        private ProjectTotals BuildTotals()
-        {
-            DateTime? start = null;
-            DateTime? finish = null;
-            var leaves = new List<(double Duration, int Progress)>();
-            for (var i = 0; i < snapshot.Tasks.Length; i++)
-            {
-                if (!IsLeaf(i))
-                {
-                    continue;
-                }
-
-                var task = snapshot.Tasks[i];
-                start = (start is { } earliest) && (earliest <= task.Start) ? earliest : task.Start;
-                finish = (finish is { } latest) && (latest >= task.Finish) ? latest : task.Finish;
-                leaves.Add((snapshot.DurationOf(task), task.Progress));
-            }
-
-            return new ProjectTotals(start, finish, ScheduleRules.Progress(leaves));
-        }
-
-        private ImmutableArray<GanttViolation> BuildViolations()
-        {
-            var builder = ImmutableArray.CreateBuilder<GanttViolation>();
-            foreach (var dependency in snapshot.Dependencies)
-            {
-                if (!Rows.TryGetValue(dependency.SuccessorId, out var successorRow))
-                {
-                    continue;
-                }
-
-                for (var row = successorRow; row < successorRow + Sizes[successorRow]; row++)
-                {
-                    if (IsLeaf(row) && (Check(dependency, row) is { } violation))
-                    {
-                        builder.Add(violation);
-                    }
-                }
-            }
-
-            for (var row = 0; row < snapshot.Tasks.Length; row++)
-            {
-                if (IsLeaf(row) && (ConstraintRules.Check(snapshot.WorkAt(row), snapshot.Tasks[row]) is { } violation))
-                {
-                    builder.Add(violation);
-                }
-            }
-
-            return builder.ToImmutable();
-        }
-
-        private ImmutableArray<GanttViolation> BuildTaskViolations(int row)
-        {
-            var found = new List<GanttViolation>();
-            for (var node = row; node >= 0; node = parents[node])
-            {
-                if (!Predecessors.TryGetValue(snapshot.Tasks[node].Id, out var list))
-                {
-                    continue;
-                }
-
-                foreach (var dependency in list)
-                {
-                    if (Check(dependency, row) is { } violation)
-                    {
-                        found.Add(violation);
-                    }
-                }
-            }
-
-            if (found.Count > 1)
-            {
-                found.Sort((x, y) => order[x.Dependency!.Key].CompareTo(order[y.Dependency!.Key]));
-            }
-
-            if (ConstraintRules.Check(snapshot.WorkAt(row), snapshot.Tasks[row]) is { } constraint)
-            {
-                found.Add(constraint);
-            }
-
-            return [.. found];
-        }
-
-        private bool BuildIsViolated(GanttDependencyKey key)
-        {
-            if (!Dependencies.TryGetValue(key, out var dependency) || !Rows.TryGetValue(key.SuccessorId, out var successorRow))
-            {
-                return false;
-            }
-
-            for (var row = successorRow; row < successorRow + Sizes[successorRow]; row++)
-            {
-                if (IsLeaf(row) && (Check(dependency, row) is not null))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private GanttViolation? Check(GanttDependency dependency, int row)
-        {
-            if (!Rows.TryGetValue(dependency.PredecessorId, out var predecessorRow))
-            {
-                return null;
-            }
-
-            var task = snapshot.Tasks[row];
-            try
-            {
-                var work = snapshot.WorkAt(row);
-                var (end, bound) = ScheduleRules.Bound(snapshot.LagWorkOf(task), work, dependency, snapshot.Tasks[predecessorRow], task);
-                var actual = end == GanttTaskEnd.Start ? task.Start : task.Finish;
-                return work.Compare(actual, bound) < 0 ? new GanttViolation(task.Id, end, bound, dependency, null) : null;
-            }
-            catch (GanttException)
-            {
-                return new GanttViolation(task.Id, GanttTaskEnd.Start, DateTime.MaxValue, dependency, null);
-            }
-        }
+        return builder.MoveToImmutable();
     }
+
+    internal TaskNode NodeAt(int row) => Index.Tasks[Index.Rows.SlotAt(row)];
 }

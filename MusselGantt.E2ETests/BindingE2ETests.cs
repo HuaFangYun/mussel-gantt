@@ -73,7 +73,35 @@ public sealed class BindingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await Expect(Item(sample, "確かめ").Locator("td").Nth(2)).ToHaveTextAsync(Day(29));
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task TheSplitterAndTheColumnBordersFollowTheWidthsTheAppSnapsTo(string mode)
+    {
+        var sample = await OpenAsync(mode);
+        await sample.Page.Locator("input[data-action=snap]").CheckAsync();
+        var table = await SamplePage.RectAsync(sample.Table);
+        var splitter = await SamplePage.RectAsync(sample.Splitter);
+        var x = splitter[0] + (splitter[2] / 2);
+        var y = splitter[1] + (splitter[3] / 2);
+
+        await sample.DragAsync(x, y, x + 75, y);
+        await Expect(sample.Table).ToHaveCSSAsync("width", $"{Snap(table[2] + 75)}px");
+
+        splitter = await SamplePage.RectAsync(sample.Splitter);
+        x = splitter[0] + (splitter[2] / 2);
+        await sample.DragAsync(x, y, x + 5, y);
+        await Expect(sample.Table).ToHaveCSSAsync("width", $"{Snap(table[2] + 75)}px");
+
+        var header = await SamplePage.RectAsync(sample.ColumnHeader("Name"));
+        x = header[0] + header[2] - 1;
+        y = header[1] + (header[3] / 2);
+        await sample.DragAsync(x, y, x + 35, y);
+        await Expect(sample.Cell("2", "Name")).ToHaveCSSAsync("width", $"{Snap(header[2] + 35)}px");
+    }
+
     private static string Day(int offset) => Monday.AddDays(offset).ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
+
+    private static double Snap(double width) => Math.Round(width / 20) * 20;
 
     private static ILocator Item(SamplePage sample, string name) =>
         sample.Page.Locator("[data-values=items] tbody tr").Filter(new() { Has = sample.Page.Locator("td:nth-child(2)", new() { HasTextRegex = new($"^{name}$") }) });

@@ -128,7 +128,7 @@ public sealed class MilestoneDayTests : BunitContext
             MilestoneAt("m", At(Nov(11), 0)) with { Assignments = [new GanttAssignment("r")] },
             new GanttTask { Id = "w", Name = "w", Start = At(Nov(11), 0), Finish = At(Nov(12), 0), Assignments = [new GanttAssignment("r")] });
 
-        var layout = RowLayout.ForResources(gantt.Snapshot, ["r"], false);
+        var layout = new RowLayout(gantt.Snapshot, new RowOptions(["r"]) { ByResource = true });
 
         Assert.Equal([("t", 0), ("m", 1), ("w", 0)], layout.LanesAt(0).Select(x => (gantt.Snapshot.Tasks[x.Row].Id, x.Lane)));
     }

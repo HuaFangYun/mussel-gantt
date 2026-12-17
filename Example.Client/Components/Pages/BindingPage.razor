@@ -7,9 +7,10 @@
         <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="save" OnClick="Save">保存</MudButton>
         <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="change" OnClick="ChangeFromOutside">外から変える</MudButton>
         <MudSwitch T="bool" @bind-Value="monday" Label="月曜に寄せる" Color="Color.Primary" Size="Size.Small" data-action="monday" />
+        <MudSwitch T="bool" @bind-Value="snap" Label="幅を 20 px に寄せる" Color="Color.Primary" Size="Size.Small" data-action="snap" />
     </div>
     <div class="gantt-host">
-        <MusselGanttView Gantt="gantt" TaskCorrector="Corrector" />
+        <MusselGanttView Gantt="gantt" TaskCorrector="Corrector" Columns="columns" ColumnsChanged="OnColumns" TableWidth="tableWidth" TableWidthChanged="OnTableWidth" />
     </div>
     <div class="app-values">
         <table class="app-table" data-values="items">

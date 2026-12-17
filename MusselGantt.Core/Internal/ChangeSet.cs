@@ -1,7 +1,5 @@
 namespace MusselGantt.Internal;
 
-using System.Collections.Immutable;
-
 internal sealed class ElementChanges<TKey>
     where TKey : notnull
 {
@@ -91,25 +89,7 @@ internal sealed class ElementChanges<TKey>
         }
     }
 
-    public ImmutableDictionary<TKey, GanttChangeParts> Parts() => Updated.ToImmutableDictionary(Comparer);
-
-    public void MergeMapped(ElementChanges<TKey> source, Func<TKey, TKey> map)
-    {
-        foreach (var key in source.Deleted)
-        {
-            MarkDeleted(map(key));
-        }
-
-        foreach (var key in source.Added)
-        {
-            MarkAdded(map(key));
-        }
-
-        foreach (var (key, parts) in source.Updated)
-        {
-            MarkUpdated(map(key), parts);
-        }
-    }
+    public Dictionary<TKey, GanttChangeParts> Parts() => new(Updated, Comparer);
 }
 
 internal sealed class ChangeSet
@@ -128,34 +108,27 @@ internal sealed class ChangeSet
 
     public bool HasChanges => Tasks.HasChanges || Dependencies.HasChanges || Resources.HasChanges || CalendarChanged || StatusDateChanged;
 
-    public static ChangeSet Between(GanttSnapshot from, GanttSnapshot to, ChangeSet recorded) =>
-        Between(from, to, recorded, recorded.Tasks.Keys, recorded.Dependencies.Keys, recorded.Resources.Keys);
-
-    public static ChangeSet Restored(GanttSnapshot from, GanttSnapshot to, ChangeSet recorded) =>
-        Between(
-            from,
-            to,
-            recorded,
-            recorded.Tasks.Keys.Concat(Differing(from.Tasks, to.Tasks, static x => x.Id, StringComparer.Ordinal)),
-            recorded.Dependencies.Keys.Concat(Differing(from.Dependencies, to.Dependencies, static x => x.Key, EqualityComparer<GanttDependencyKey>.Default)),
-            recorded.Resources.Keys.Concat(Differing(from.Resources, to.Resources, static x => x.Id, StringComparer.Ordinal)));
-
-    public ChangeSet Copy()
-    {
-        var copy = new ChangeSet();
-        copy.Merge(this);
-        return copy;
-    }
-
-    public ChangeSet Renamed(Func<string, string> task, Func<string, string> resource)
+    public static ChangeSet Between(GanttSnapshot from, GanttSnapshot to, ChangeSet recorded)
     {
         var result = new ChangeSet();
-        result.Targets.UnionWith(Targets.Select(task));
-        result.Tasks.MergeMapped(Tasks, task);
-        result.Dependencies.MergeMapped(Dependencies, x => new GanttDependencyKey(task(x.PredecessorId), task(x.SuccessorId)));
-        result.Resources.MergeMapped(Resources, resource);
-        result.CalendarChanged = CalendarChanged;
-        result.StatusDateChanged = StatusDateChanged;
+        result.Targets.UnionWith(recorded.Targets);
+        foreach (var id in recorded.Tasks.Keys.Distinct(StringComparer.Ordinal))
+        {
+            Compare(result.Tasks, id, from.Find(id), to.Find(id), recorded.Tasks, SnapshotContent.PartsOf, SnapshotContent.Same);
+        }
+
+        foreach (var key in recorded.Dependencies.Keys.Distinct())
+        {
+            Compare(result.Dependencies, key, from.FindDependency(key.PredecessorId, key.SuccessorId), to.FindDependency(key.PredecessorId, key.SuccessorId), recorded.Dependencies, SnapshotContent.PartsOf, SnapshotContent.Same);
+        }
+
+        foreach (var id in recorded.Resources.Keys.Distinct(StringComparer.Ordinal))
+        {
+            Compare(result.Resources, id, from.FindResource(id), to.FindResource(id), recorded.Resources, SnapshotContent.PartsOf, SnapshotContent.Same);
+        }
+
+        result.CalendarChanged = !SnapshotContent.SameCalendars(from, to);
+        result.StatusDateChanged = from.StatusDate != to.StatusDate;
         return result;
     }
 
@@ -171,61 +144,6 @@ internal sealed class ChangeSet
 
     public GanttChangedEventArgs ToArgs(GanttSnapshot before, GanttSnapshot after, GanttChangeOrigin origin, object? tag) =>
         new(before, after, origin, tag, this);
-
-    private static IEnumerable<TKey> Differing<T, TKey>(ImmutableArray<T> from, ImmutableArray<T> to, Func<T, TKey> keyOf, IEqualityComparer<TKey> comparer)
-        where T : class
-        where TKey : notnull
-    {
-        var before = new Dictionary<TKey, T>(from.Length, comparer);
-        foreach (var item in from)
-        {
-            before[keyOf(item)] = item;
-        }
-
-        foreach (var item in to)
-        {
-            var key = keyOf(item);
-            if (!before.Remove(key, out var other) || !ReferenceEquals(item, other))
-            {
-                yield return key;
-            }
-        }
-
-        foreach (var key in before.Keys)
-        {
-            yield return key;
-        }
-    }
-
-    private static ChangeSet Between(
-        GanttSnapshot from,
-        GanttSnapshot to,
-        ChangeSet recorded,
-        IEnumerable<string> taskIds,
-        IEnumerable<GanttDependencyKey> dependencyKeys,
-        IEnumerable<string> resourceIds)
-    {
-        var result = new ChangeSet();
-        result.Targets.UnionWith(recorded.Targets);
-        foreach (var id in taskIds.Distinct(StringComparer.Ordinal))
-        {
-            Compare(result.Tasks, id, from.Find(id), to.Find(id), recorded.Tasks, SnapshotContent.PartsOf, SnapshotContent.Same);
-        }
-
-        foreach (var key in dependencyKeys.Distinct())
-        {
-            Compare(result.Dependencies, key, from.FindDependency(key.PredecessorId, key.SuccessorId), to.FindDependency(key.PredecessorId, key.SuccessorId), recorded.Dependencies, SnapshotContent.PartsOf, SnapshotContent.Same);
-        }
-
-        foreach (var id in resourceIds.Distinct(StringComparer.Ordinal))
-        {
-            Compare(result.Resources, id, from.FindResource(id), to.FindResource(id), recorded.Resources, SnapshotContent.PartsOf, SnapshotContent.Same);
-        }
-
-        result.CalendarChanged = !SnapshotContent.SameCalendars(from, to);
-        result.StatusDateChanged = from.StatusDate != to.StatusDate;
-        return result;
-    }
 
     private static void Compare<T, TKey>(
         ElementChanges<TKey> result,

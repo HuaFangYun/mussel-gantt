@@ -42,6 +42,13 @@ internal static class Dates
         return (ticks < 0) || (ticks > DateTime.MaxValue.Ticks) ? throw OutOfRange() : new DateTime(ticks);
     }
 
+    public static DateTime RoundToMinute(DateTime time)
+    {
+        var rest = time.Ticks % TimeSpan.TicksPerMinute;
+        var ticks = time.Ticks - rest;
+        return new DateTime((rest < TimeSpan.TicksPerMinute / 2) || (ticks > DateTime.MaxValue.Ticks - TimeSpan.TicksPerMinute) ? ticks : ticks + TimeSpan.TicksPerMinute);
+    }
+
     public static double MaxLagOf(GanttLagUnit unit) => unit switch
     {
         GanttLagUnit.WorkingHours => MaxLag * 24.0,

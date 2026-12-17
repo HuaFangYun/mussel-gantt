@@ -31,8 +31,9 @@ internal static class DependencyRules
             return new GanttReason(GanttReasonKind.GroupSuccessor);
         }
 
-        var graph = Graph(snapshot, replacing);
-        return graph.Reaches(graph.Index[successor], graph.Out(graph.Index[predecessor])) ? new GanttReason(GanttReasonKind.Cycle) : null;
+        var tasks = snapshot.Index.Tasks;
+        var graph = Graph(tasks, replacing);
+        return graph.Reaches(TaskGraph.In(tasks.SlotOf(successor)), graph.Out(tasks.SlotOf(predecessor))) ? new GanttReason(GanttReasonKind.Cycle) : null;
     }
 
     public static Dictionary<string, GanttReasonKind> Unconnectable(GanttSnapshot snapshot, string fixedId, bool fixedIsPredecessor, GanttDependencyKey? replacing)
@@ -54,7 +55,7 @@ internal static class DependencyRules
             result[descendant.Id] = GanttReasonKind.SelfOrFamily;
         }
 
-        foreach (var dependency in snapshot.PredecessorsOf(fixedId))
+        foreach (var dependency in snapshot.GetPredecessors(fixedId))
         {
             if (dependency.Key != replacing)
             {
@@ -70,35 +71,27 @@ internal static class DependencyRules
             }
         }
 
-        var graph = Graph(snapshot, replacing);
-        var task = graph.Index[fixedId];
-        var reached = fixedIsPredecessor ? Reaching(graph, [graph.Out(task)]) : Reachable(graph, [task]);
-        for (var i = 0; i < graph.Ids.Length; i++)
+        var tasks = snapshot.Index.Tasks;
+        var graph = Graph(tasks, replacing);
+        var slot = tasks.SlotOf(fixedId);
+        foreach (var node in fixedIsPredecessor ? graph.Reach([graph.Out(slot)], false) : graph.Reach([TaskGraph.In(slot)], true))
         {
-            var node = fixedIsPredecessor ? i : graph.Out(i);
-            if (reached[node])
+            var other = TaskGraph.SlotOf(node);
+            if (node == (fixedIsPredecessor ? TaskGraph.In(other) : graph.Out(other)))
             {
-                result.TryAdd(graph.Ids[i], GanttReasonKind.Cycle);
+                result.TryAdd(tasks[other].Task.Id, GanttReasonKind.Cycle);
             }
         }
 
         return result;
     }
 
-    private static bool IsFamily(GanttSnapshot snapshot, string first, string second) =>
-        String.Equals(first, second, StringComparison.Ordinal) || IsAncestor(snapshot, first, second) || IsAncestor(snapshot, second, first);
-
-    private static bool IsAncestor(GanttSnapshot snapshot, string ancestor, string id)
+    private static bool IsFamily(GanttSnapshot snapshot, string first, string second)
     {
-        for (var current = snapshot.Find(id)?.ParentId; current is not null; current = snapshot.Find(current)?.ParentId)
-        {
-            if (String.Equals(current, ancestor, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        var tasks = snapshot.Index.Tasks;
+        var x = tasks.SlotOf(first);
+        var y = tasks.SlotOf(second);
+        return (x == y) || tasks.IsDescendant(x, y) || tasks.IsDescendant(y, x);
     }
 
     private static bool Joined(GanttSnapshot snapshot, string first, string second, GanttDependencyKey? replacing)
@@ -109,99 +102,7 @@ internal static class DependencyRules
             ((backward != replacing) && (snapshot.FindDependency(second, first) is not null));
     }
 
-    internal static ScheduleGraph Graph(GanttSnapshot snapshot, GanttDependencyKey? replacing, IReadOnlySet<string>? detached = null)
-    {
-        var tasks = new Dictionary<string, GanttTask>(snapshot.Tasks.Length, StringComparer.Ordinal);
-        var children = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var task in snapshot.Tasks)
-        {
-            var loose = (detached is not null) && detached.Contains(task.Id);
-            tasks[task.Id] = loose ? task with { ParentId = null } : task;
-            if (!loose && (task.ParentId is { } parentId))
-            {
-                if (!children.TryGetValue(parentId, out var list))
-                {
-                    list = [];
-                    children[parentId] = list;
-                }
-
-                list.Add(task.Id);
-            }
-        }
-
-        return new ScheduleGraph(tasks, children, replacing is { } key ? snapshot.Dependencies.Where(x => x.Key != key) : snapshot.Dependencies);
-    }
-
-    internal static bool[] Reachable(ScheduleGraph graph, IEnumerable<int> starts)
-    {
-        var seen = new bool[graph.NodeCount];
-        var stack = new Stack<int>();
-        foreach (var start in starts)
-        {
-            if (!seen[start])
-            {
-                seen[start] = true;
-                stack.Push(start);
-            }
-        }
-
-        while (stack.Count > 0)
-        {
-            foreach (var next in graph.Next(stack.Pop()))
-            {
-                if (!seen[next])
-                {
-                    seen[next] = true;
-                    stack.Push(next);
-                }
-            }
-        }
-
-        return seen;
-    }
-
-    internal static bool[] Reaching(ScheduleGraph graph, IEnumerable<int> targets)
-    {
-        var reverse = new List<int>?[graph.NodeCount];
-        for (var node = 0; node < graph.NodeCount; node++)
-        {
-            foreach (var next in graph.Next(node))
-            {
-                (reverse[next] ??= []).Add(node);
-            }
-        }
-
-        var seen = new bool[graph.NodeCount];
-        var stack = new Stack<int>();
-        foreach (var target in targets)
-        {
-            if (!seen[target])
-            {
-                seen[target] = true;
-                stack.Push(target);
-            }
-        }
-
-        while (stack.Count > 0)
-        {
-            var list = reverse[stack.Pop()];
-            if (list is null)
-            {
-                continue;
-            }
-
-            foreach (var previous in list)
-            {
-                if (!seen[previous])
-                {
-                    seen[previous] = true;
-                    stack.Push(previous);
-                }
-            }
-        }
-
-        return seen;
-    }
+    private static TaskGraph Graph(TaskTable tasks, GanttDependencyKey? replacing) => new(tasks) { Skipped = replacing is { } key ? tasks.LinkOf(key) : null };
 
     private static GanttReason Reason(GanttReasonKind kind, string argument) => new(kind) { Arguments = [argument] };
 }

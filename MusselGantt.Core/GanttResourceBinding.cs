@@ -1,7 +1,5 @@
 namespace MusselGantt;
 
-using System.Collections.Specialized;
-using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
@@ -13,35 +11,15 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
 {
     private readonly BindingHub hub;
 
-    private readonly string listName;
-
-    private readonly Func<IList<TItem>?> source;
+    private readonly BoundItems<TItem, string> bound;
 
     private readonly Dictionary<string, TItem> items = new(StringComparer.Ordinal);
 
-    private readonly Dictionary<TItem, string> ids = new(ReferenceEqualityComparer.Instance);
-
     private readonly Dictionary<string, TItem> pending = new(StringComparer.Ordinal);
 
-    private readonly Dictionary<string, TItem> incoming = new(StringComparer.Ordinal);
-
-    private readonly HashSet<TItem> dirty = new(ReferenceEqualityComparer.Instance);
-
-    private readonly HashSet<string> names = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (TItem Item, int Index)> incoming = new(StringComparer.Ordinal);
 
     private readonly ConditionalWeakTable<GanttResource, TItem> remembered = [];
-
-    private List<(TItem Item, string Id)> loaded = [];
-
-    private IList<TItem>? loadedList;
-
-    private IList<TItem>? list;
-
-    private INotifyCollectionChanged? observed;
-
-    private bool membership;
-
-    private bool all;
 
     private BoundId<TItem>? id;
 
@@ -58,21 +36,12 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
     internal GanttResourceBinding(BindingHub hub, string listName, Func<IList<TItem>?> source)
     {
         this.hub = hub;
-        this.listName = listName;
-        this.source = source;
+        bound = new BoundItems<TItem, string>(hub, listName, "resources", source);
     }
 
     public Func<TItem>? Create { get; set; }
 
-    string IBindingSide.ListName => listName;
-
-    bool IBindingSide.ListReplaced => !ReferenceEquals(list, source());
-
-    bool IBindingSide.CanChangeItems => CanChangeItems;
-
-    bool IBindingSide.IsDirty => membership || all || (dirty.Count > 0);
-
-    private bool CanChangeItems => list is { IsReadOnly: false };
+    IBoundItems IBindingSide.Items => bound;
 
     public GanttResourceBinding<TItem> Id(Expression<Func<TItem, string?>> property) => Set(out id, BoundId<TItem>.Of(property));
 
@@ -112,13 +81,13 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         }
 
         BindingItems.RequireConstructor(Create);
-        string?[] bound = [id.Name, name?.Name, color?.Name, calendar?.Name, maxUnits?.Name, parent?.Name];
-        names.UnionWith(bound.OfType<string>());
+        string?[] names = [id.Name, name?.Name, color?.Name, calendar?.Name, maxUnits?.Name, parent?.Name];
+        bound.Names.UnionWith(names.OfType<string>());
     }
 
     List<GanttResource> IResourceSide.Read(GanttSnapshot current)
     {
-        var next = source();
+        var next = bound.Source;
         var read = new List<(TItem Item, string Id)>();
         var result = new List<GanttResource>();
         var index = 0;
@@ -130,14 +99,13 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
             index++;
         }
 
-        loaded = read;
-        loadedList = next;
+        bound.Load(next, read);
         return result;
     }
 
     string IResourceSide.NewId()
     {
-        if (!CanChangeItems)
+        if (!bound.CanChange)
         {
             return GanttIds.Create();
         }
@@ -159,9 +127,9 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         return resourceId;
     }
 
-    BindingRefusal? IBindingSide.Check(GanttSnapshot before, GanttSnapshot after, ChangeSet changes)
+    BindingRefusal? IBindingSide.Check(IElementReader before, IElementReader after, ChangeSet changes)
     {
-        if (((changes.Resources.Added.Count > 0) || (changes.Resources.Deleted.Count > 0)) && !CanChangeItems)
+        if (((changes.Resources.Added.Count > 0) || (changes.Resources.Deleted.Count > 0)) && !bound.CanChange)
         {
             return BindingRefusal.ReadOnly("resources");
         }
@@ -206,33 +174,21 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
 
     void IBindingSide.Rebind(GanttSnapshot snapshot)
     {
-        UntrackAll();
+        items.Clear();
         pending.Clear();
         incoming.Clear();
-        membership = false;
-        all = false;
-        list = loadedList;
-        loadedList = null;
-        Observe(list);
-        foreach (var (item, resourceId) in loaded)
+        foreach (var (item, resourceId) in bound.Bind())
         {
-            Track(item, resourceId);
-            var resource = snapshot.FindResource(resourceId)!;
-            remembered.AddOrUpdate(resource, item);
-            WriteResource(item, resource);
+            items.Add(resourceId, item);
+            WriteResource(item, snapshot.FindResource(resourceId)!);
         }
-
-        loaded = [];
     }
 
     void IBindingSide.Write(GanttChangedEventArgs e)
     {
         foreach (var resourceId in e.DeletedResources)
         {
-            if ((Untrack(resourceId) is { } item) && CanChangeItems)
-            {
-                BindingItems.Remove(list!, item);
-            }
+            Leave(e.Before, resourceId);
         }
 
         foreach (var resourceId in e.AddedResources)
@@ -242,36 +198,35 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
                 continue;
             }
 
-            if (incoming.Remove(resourceId, out var arrived))
+            if (Arrive(resourceId))
             {
-                Track(arrived, resourceId);
-                remembered.AddOrUpdate(resource, arrived);
-                WriteResource(arrived, resource);
-                continue;
+                WriteResource(items[resourceId], resource);
             }
-
-            if (CanChangeItems)
+            else if (bound.CanChange)
             {
-                var item = pending.Remove(resourceId, out var created) ? created : remembered.TryGetValue(resource, out var kept) ? kept : BindingItems.New(Create);
-                Track(item, resourceId);
-                remembered.AddOrUpdate(resource, item);
+                var item = pending.Remove(resourceId, out var created) ? created : remembered.TryGetValue(resource, out var kept) && !bound.Contains(kept) ? kept : BindingItems.New(Create);
+                items[resourceId] = item;
+                bound.Track(item, resourceId);
                 WriteResource(item, resource);
-                list!.Insert(InsertPosition(e.After, resourceId), item);
+                bound.Insert(InsertPosition(e.After, resourceId), item);
             }
         }
 
         foreach (var resourceId in e.UpdatedResources)
         {
-            if (incoming.Remove(resourceId, out var arrived))
+            if (incoming.ContainsKey(resourceId))
             {
-                Untrack(resourceId);
-                Track(arrived, resourceId);
+                Leave(e.Before, resourceId);
+                Arrive(resourceId);
             }
 
-            if (items.TryGetValue(resourceId, out var item) && !dirty.Contains(item) && (e.After.FindResource(resourceId) is { } resource))
+            if (items.TryGetValue(resourceId, out var item) && (e.After.FindResource(resourceId) is { } resource))
             {
-                remembered.AddOrUpdate(resource, item);
-                WriteResource(item, resource);
+                remembered.AddOrUpdate(e.Before.FindResource(resourceId)!, item);
+                if (!bound.IsWaiting(item))
+                {
+                    WriteResource(item, resource);
+                }
             }
         }
     }
@@ -288,32 +243,23 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         }
 
         items[change.NewId] = item;
-        ids[item] = change.NewId;
+        bound.Track(item, change.NewId);
         id!.Write(item, change.NewId);
-        remembered.AddOrUpdate(after.FindResource(change.NewId)!, item);
-        foreach (var child in after.ChildResourcesOf(change.NewId))
+        foreach (var child in parent is not null ? after.GetChildResources(change.NewId) : [])
         {
-            if (items.TryGetValue(child.Id, out var childItem))
+            if (items.TryGetValue(child.Id, out var childItem) && String.Equals(parent!.Read(childItem), change.OldId, StringComparison.Ordinal))
             {
-                if ((parent is not null) && String.Equals(parent.Read(childItem), change.OldId, StringComparison.Ordinal))
-                {
-                    parent.Write(childItem, change.NewId);
-                }
-
-                remembered.AddOrUpdate(child, childItem);
+                parent.Write(childItem, change.NewId);
             }
         }
     }
 
-    void IBindingSide.MarkAll() => all = true;
-
     void IBindingSide.ApplyRenames()
     {
         var renames = new List<(string OldId, string NewId)>();
-        IEnumerable<TItem> candidates = all ? ids.Keys : dirty;
-        foreach (var item in candidates)
+        foreach (var item in bound.Waiting)
         {
-            var known = ids[item];
+            var known = bound.KeyOf(item);
             var now = id!.Read(item) ?? throw new GanttException($"The resource '{known}' has no ID.");
             if (!String.Equals(now, known, StringComparison.Ordinal))
             {
@@ -329,67 +275,42 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
 
     void IBindingSide.Apply(SnapshotEditor editor)
     {
-        var scan = membership || all;
-        List<TItem> changed = all ? [.. ids.Keys] : [.. dirty];
-        membership = false;
-        all = false;
-        dirty.Clear();
-        if (!scan && (changed.Count == 0))
+        if (bound.Take() is not { } taken)
         {
             return;
         }
 
-        var current = list ?? [];
-        var present = new HashSet<TItem>(ReferenceEqualityComparer.Instance);
-        for (var i = 0; i < current.Count; i++)
+        var removed = bound.TakeReplacements(taken, items, id!.Read);
+        if (removed.Count > 0)
         {
-            if (!present.Add(current[i]))
-            {
-                throw new GanttException($"The item at {i} in the list of the resources appears more than once.");
-            }
+            editor.DeleteResources(removed);
         }
 
-        if (scan)
+        (int Index, string? Id) next = (bound.Count, null);
+        foreach (var (item, index) in taken.Arrived.AsEnumerable().Reverse())
         {
-            var removed = ids.Where(x => !present.Contains(x.Key)).Select(static x => x.Value).ToList();
-            TakeReplacements(editor, current, removed, changed);
-            if (removed.Count > 0)
-            {
-                editor.DeleteResources(removed);
-            }
-        }
-
-        string? nextId = null;
-        for (var i = current.Count - 1; scan && (i >= 0); i--)
-        {
-            var item = current[i];
-            if (ids.TryGetValue(item, out var known))
-            {
-                nextId = editor.HasResource(known) ? known : nextId;
-                continue;
-            }
-
-            var resourceId = id!.Read(item) ?? id.Create() ?? throw new GanttException($"The resource at {i} in the list has no ID.");
+            var resourceId = id!.Read(item) ?? id.Create() ?? throw new GanttException($"The resource at {index} in the list has no ID.");
             if (editor.HasResource(resourceId))
             {
                 throw new GanttException($"The resource '{resourceId}' already exists.");
             }
 
-            editor.AddResource(ReadResource(item, resourceId, null) with { ParentId = null }, nextId);
-            incoming[resourceId] = item;
-            nextId = resourceId;
+            editor.AddResource(ReadResource(item, resourceId, null) with { ParentId = null }, NextId(editor, index, next));
+            incoming[resourceId] = (item, index);
+            next = (index, resourceId);
         }
 
         var replaced = new List<GanttResource>();
-        foreach (var item in changed)
+        foreach (var item in taken.Changed)
         {
-            if (present.Contains(item) && ids.TryGetValue(item, out var resourceId) && (editor.FindResource(resourceId) is { } existing))
+            var resourceId = bound.KeyOf(item);
+            if (editor.FindResource(resourceId) is { } existing)
             {
                 replaced.Add(ReadResource(item, resourceId, existing));
             }
         }
 
-        foreach (var (resourceId, item) in incoming)
+        foreach (var (resourceId, (item, _)) in incoming)
         {
             if (ReadResource(item, resourceId, null).ParentId is { } parentId)
             {
@@ -400,27 +321,14 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         editor.ReplaceResources(replaced);
     }
 
-    void IBindingSide.EndApply(bool applied)
-    {
-        incoming.Clear();
-        if (!applied)
-        {
-            dirty.Clear();
-            membership = false;
-            all = false;
-        }
-    }
+    void IBindingSide.EndApply(bool applied) => incoming.Clear();
 
     void IBindingSide.Detach()
     {
-        UntrackAll();
+        bound.Detach();
+        items.Clear();
         pending.Clear();
         incoming.Clear();
-        membership = false;
-        all = false;
-        Observe(null);
-        list = null;
-        loadedList = null;
     }
 
     private GanttResourceBinding<TItem> Set<TSlot>(out TSlot? slot, TSlot value)
@@ -430,131 +338,38 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
         return this;
     }
 
-    private void Observe(IEnumerable<TItem>? next)
+    private string? NextId(SnapshotEditor editor, int index, (int Index, string? Id) next)
     {
-        var notifier = next as INotifyCollectionChanged;
-        if (ReferenceEquals(observed, notifier))
+        for (var i = index + 1; i < next.Index; i++)
         {
-            return;
-        }
-
-        if (observed is not null)
-        {
-            observed.CollectionChanged -= OnListChanged;
-        }
-
-        observed = notifier;
-        if (observed is not null)
-        {
-            observed.CollectionChanged += OnListChanged;
-        }
-    }
-
-    private void OnListChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (hub.IsWriting)
-        {
-            return;
-        }
-
-        if (e.Action == NotifyCollectionChangedAction.Reset)
-        {
-            hub.RequestReload();
-            return;
-        }
-
-        membership = true;
-        hub.Sync();
-    }
-
-    private void OnItemChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (hub.IsWriting || (sender is not TItem item) || !ids.ContainsKey(item))
-        {
-            return;
-        }
-
-        if (!String.IsNullOrEmpty(e.PropertyName) && !names.Contains(e.PropertyName))
-        {
-            return;
-        }
-
-        dirty.Add(item);
-        hub.Sync();
-    }
-
-    private void TakeReplacements(SnapshotEditor editor, IEnumerable<TItem> current, List<string> removed, List<TItem> changed)
-    {
-        if (removed.Count == 0)
-        {
-            return;
-        }
-
-        var gone = new HashSet<string>(removed, StringComparer.Ordinal);
-        foreach (var item in current)
-        {
-            if (!ids.ContainsKey(item) && (id!.Read(item) is { } resourceId) && gone.Remove(resourceId))
+            if (bound.TryGetKey(bound[i], out var resourceId) && editor.HasResource(resourceId))
             {
-                Untrack(resourceId);
-                Track(item, resourceId);
-                if (editor.FindResource(resourceId) is { } resource)
-                {
-                    remembered.AddOrUpdate(resource, item);
-                }
-
-                changed.Add(item);
+                return resourceId;
             }
         }
 
-        removed.RemoveAll(x => !gone.Contains(x));
+        return next.Id;
     }
 
-    private void Track(TItem item, string resourceId)
+    private void Leave(GanttSnapshot before, string resourceId)
     {
-        items[resourceId] = item;
-        if (ids.TryAdd(item, resourceId))
+        if (items.Remove(resourceId, out var item))
         {
-            if (item is INotifyPropertyChanged notifier)
-            {
-                notifier.PropertyChanged += OnItemChanged;
-            }
-        }
-        else
-        {
-            ids[item] = resourceId;
+            remembered.AddOrUpdate(before.FindResource(resourceId)!, item);
+            bound.Remove(item);
         }
     }
 
-    private TItem? Untrack(string resourceId)
+    private bool Arrive(string resourceId)
     {
-        if (!items.Remove(resourceId, out var item))
+        if (!incoming.Remove(resourceId, out var arrived))
         {
-            return null;
+            return false;
         }
 
-        ids.Remove(item);
-        dirty.Remove(item);
-        if (item is INotifyPropertyChanged notifier)
-        {
-            notifier.PropertyChanged -= OnItemChanged;
-        }
-
-        return item;
-    }
-
-    private void UntrackAll()
-    {
-        foreach (var item in ids.Keys)
-        {
-            if (item is INotifyPropertyChanged notifier)
-            {
-                notifier.PropertyChanged -= OnItemChanged;
-            }
-        }
-
-        items.Clear();
-        ids.Clear();
-        dirty.Clear();
+        items[resourceId] = arrived.Item;
+        bound.Track(arrived.Item, resourceId, arrived.Index);
+        return true;
     }
 
     private GanttResource ReadResource(TItem item, string resourceId, GanttResource? existing)
@@ -592,7 +407,7 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
 
         for (var i = at - 1; i >= 0; i--)
         {
-            if (items.TryGetValue(resources[i].Id, out var previous) && (BindingItems.IndexOf(list!, previous) is var position and >= 0))
+            if (PositionOf(resources[i].Id) is var position and >= 0)
             {
                 return position + 1;
             }
@@ -600,12 +415,14 @@ public sealed class GanttResourceBinding<[DynamicallyAccessedMembers(Dynamically
 
         for (var i = at + 1; i < resources.Length; i++)
         {
-            if (items.TryGetValue(resources[i].Id, out var next) && (BindingItems.IndexOf(list!, next) is var position and >= 0))
+            if (PositionOf(resources[i].Id) is var position and >= 0)
             {
                 return position;
             }
         }
 
-        return list!.Count;
+        return bound.Count;
     }
+
+    private int PositionOf(string resourceId) => items.TryGetValue(resourceId, out var item) ? bound.IndexOf(item) : -1;
 }

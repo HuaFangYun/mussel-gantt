@@ -128,6 +128,20 @@ public sealed class EditTests
     }
 
     [Theory]
+    [InlineData("a", "p", "b", "q")]
+    [InlineData("b", "q", "a", "p")]
+    public void MovesUnderTwoGroupsThatMakeACycleOnlyTogetherAreRefused(string id, string parentId, string otherId, string otherParentId)
+    {
+        var gantt = Unscheduled([Task("p", Nov(2), Nov(2)), Task("q", Nov(3), Nov(3)), Task("a", Nov(2), Nov(2)), Task("b", Nov(3), Nov(3))], [Link("p", "q"), Link("b", "a")]);
+        var editor = new SnapshotEditor(gantt.Snapshot, null);
+
+        Assert.Throws<GanttException>(() => editor.MoveTasks([(id, parentId, null), (otherId, otherParentId, null)]));
+        editor.MoveTasks([(id, parentId, null)]);
+
+        Assert.Equal((parentId, null), (editor.Find(id)!.ParentId, editor.Find(otherId)!.ParentId));
+    }
+
+    [Theory]
     [InlineData("", 0, GanttLagUnit.WorkingDays)]
     [InlineData("3", 3, GanttLagUnit.WorkingDays)]
     [InlineData("+2d", 2, GanttLagUnit.WorkingDays)]

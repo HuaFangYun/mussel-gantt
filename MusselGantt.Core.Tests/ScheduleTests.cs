@@ -150,6 +150,34 @@ public sealed class ScheduleTests
     }
 
     [Fact]
+    public void ShortWorkingDaysWeighLessInTheProgressOfAGroup()
+    {
+        var gantt = new Gantt();
+        gantt.SetCalendar(new GanttCalendar { WeekDays = [new() { Day = DayOfWeek.Saturday, WorkingTimes = [new(TimeSpan.FromHours(8), TimeSpan.FromHours(12))] }, .. Off(DayOfWeek.Sunday)] });
+        gantt.Add(Task("g", Nov(7), Nov(7)));
+        gantt.Add(Task("a", Nov(7), Nov(7), "g") with { Finish = At(Nov(7), 12), Progress = 100 });
+        gantt.Add(Task("b", Nov(9), Nov(9), "g"));
+
+        Assert.Equal((1, 1), (gantt.Snapshot.GetDuration("a"), gantt.Snapshot.GetDuration("b")));
+        Assert.Equal(33, gantt.Find("g")!.Progress);
+        Assert.Equal(33, gantt.Snapshot.Progress);
+    }
+
+    [Fact]
+    public void TasksWithLongWorkingDaysWeighMoreInTheProgressOfAGroup()
+    {
+        var gantt = new Gantt();
+        gantt.SetCalendars([new() { Id = "project" }, new() { Id = "all", WorkingTimes = [new(TimeSpan.Zero, TimeSpan.FromHours(24))], WeekDays = [] }], "project");
+        gantt.Add(Task("g", Nov(2), Nov(2)));
+        gantt.Add(Task("a", Nov(2), Nov(2), "g") with { Start = At(Nov(2), 0), Finish = At(Nov(3), 0), CalendarId = "all", Progress = 100 });
+        gantt.Add(Task("b", Nov(2), Nov(2), "g"));
+
+        Assert.Equal((1, 1), (gantt.Snapshot.GetDuration("a"), gantt.Snapshot.GetDuration("b")));
+        Assert.Equal(75, gantt.Find("g")!.Progress);
+        Assert.Equal(75, gantt.Snapshot.Progress);
+    }
+
+    [Fact]
     public void GroupsAreNotDoneUntilEveryTaskIsDone()
     {
         var gantt = Create(Task("g", Nov(2), Nov(2)), Task("a", Nov(2), Nov(2), "g") with { Progress = 99 }, Task("b", Nov(3), Nov(3), "g") with { Progress = 100 });
@@ -176,6 +204,17 @@ public sealed class ScheduleTests
 
         Assert.Equal((Nov(3), Nov(12)), DatesOf(gantt, "h"));
         Assert.Equal((Nov(3), Nov(12)), DatesOf(gantt, "g"));
+    }
+
+    [Fact]
+    public void AGroupMovedUnderAnotherTaskGivesItItsDatesAndProgress()
+    {
+        var gantt = Create(Task("h", Nov(10), Nov(10)), Task("g", Nov(2), Nov(2)), Task("a", Nov(3), Nov(4), "g") with { Progress = 50 }, Task("b", Nov(5), Nov(6), "g"));
+
+        gantt.Move("g", "h");
+
+        var group = gantt.Find("h")!;
+        Assert.Equal((S(Nov(3)), F(Nov(6)), 25), (group.Start, group.Finish, group.Progress));
     }
 
     [Fact]
@@ -216,6 +255,24 @@ public sealed class ScheduleTests
         Assert.Equal((Nov(2), Nov(6)), DatesOf(gantt, "m"));
         Assert.Equal((Nov(4), Nov(4)), DatesOf(gantt, "x"));
         Assert.Equal((Nov(10), Nov(10)), DatesOf(gantt, "s"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADayOffShowsTheViolationsOfTasksThatStay(bool update)
+    {
+        var gantt = Create(Task("p", Nov(2), Nov(2)), Task("s", Nov(4), Nov(4)) with { Mode = GanttTaskMode.Manual });
+        gantt.Connect(Link("p", "s", lag: 1));
+        Assert.Empty(gantt.Snapshot.Violations);
+        var calendar = gantt.Snapshot.Calendar with { Days = [new GanttCalendarDay { Date = Nov(3), Kind = GanttDayKind.NonWorking }] };
+
+        using (update ? gantt.BeginUpdate() : null)
+        {
+            gantt.SetCalendar(calendar);
+        }
+
+        Assert.Equal("s", Assert.Single(gantt.Snapshot.Violations).TaskId);
     }
 
     [Fact]
@@ -337,9 +394,9 @@ public sealed class ScheduleTests
             Assert.Equal([.. snapshot.Violations.Where(x => x.TaskId == task.Id)], snapshot.GetTaskViolations(task.Id));
         }
 
-        foreach (var dependency in snapshot.Dependencies)
+        foreach (var link in snapshot.Index.Links.Links)
         {
-            Assert.Equal(snapshot.Violations.Any(x => x.Dependency?.Key == dependency.Key), snapshot.IsViolated(dependency.Key));
+            Assert.Equal(snapshot.Violations.Any(x => x.Dependency?.Key == link.Dependency.Key), snapshot.IsViolated(link));
         }
 
         Assert.Equal(["a:pg", "b:pb", "b:pg", "b:qh", "s:as", "s:qs"], snapshot.Violations.Select(static x => $"{x.TaskId}:{x.Dependency!.PredecessorId}{x.Dependency.SuccessorId}").Order(StringComparer.Ordinal));

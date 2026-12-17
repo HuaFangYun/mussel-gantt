@@ -35,6 +35,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private readonly string viewId = GanttIds.Create()[..8];
 
+    private readonly HashSet<string> givenParameters = new(StringComparer.Ordinal);
+
     private IJSObjectReference? module;
 
     private IJSObjectReference? controller;
@@ -81,11 +83,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private GanttSnapshot snapshot = GanttSnapshot.Empty;
 
-    private RowLayout layout = new(GanttSnapshot.Empty, [], false, false);
+    private RowLayout layout = new(GanttSnapshot.Empty, new RowOptions([]));
 
     private int rowStamp;
-
-    private (GanttSnapshot Snapshot, ImmutableHashSet<string> Collapsed, HashSet<string>? Filtered, bool Total, bool Empty, bool ByResource, bool Hourly)? layoutKey;
 
     private (RowLayout Layout, string? Text)? tallRows;
 
@@ -131,21 +131,11 @@ public sealed partial class MusselGanttView : IAsyncDisposable
 
     private Dictionary<(GanttDurationUnit Unit, double Value), string> durationTexts = [];
 
-    private ImmutableDictionary<string, GanttTaskColor> colors = [];
+    private GanttColors colors = new(GanttSnapshot.Empty, default);
 
-    private (GanttSnapshot Snapshot, GanttColorMode Mode, int Level, int Size)? colorsKey;
+    private readonly KeptContents<string, TaskInputs, TableRowData> tableRows = new(StringComparer.Ordinal);
 
-    private Dictionary<string, TableRowData> tableRows = new(StringComparer.Ordinal);
-
-    private Dictionary<string, TableRowData> previousTableRows = new(StringComparer.Ordinal);
-
-    private object? tableRowsKey;
-
-    private Dictionary<string, BarRowData> barRows = new(StringComparer.Ordinal);
-
-    private Dictionary<string, BarRowData> previousBarRows = new(StringComparer.Ordinal);
-
-    private object? barRowsKey;
+    private readonly KeptContents<string, TaskInputs, BarRowData> barRows = new(StringComparer.Ordinal);
 
     private readonly Dictionary<string, string> taskClasses = new(StringComparer.Ordinal);
 
@@ -533,10 +523,9 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         var items = new List<GanttLegendItem>();
         if (ColorMode == GanttColorMode.Resource)
         {
-            var byResource = snapshot.GetResourceColors(PaletteSize);
             foreach (var resource in snapshot.Resources)
             {
-                if (byResource.TryGetValue(resource.Id, out var color) && (LegendColor(color) is { } value))
+                if (LegendColor(colors.Resources[resource.Id]) is { } value)
                 {
                     items.Add(new GanttLegendItem(resource.Id, resource.Name, value));
                 }
@@ -545,17 +534,27 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             return items;
         }
 
-        foreach (var task in snapshot.Tasks)
+        for (var row = 0; row < snapshot.Tasks.Length; row++)
         {
-            var group = snapshot.HasChildren(task.Id);
-            var source = (task.Color is not null) || ((ColorMode == GanttColorMode.Group) && group && (snapshot.GetLevel(task.Id) == AutoColorLevel));
-            if (source && colors.TryGetValue(task.Id, out var color) && (LegendColor(color) is { } value))
+            var task = snapshot.Tasks[row];
+            var source = (task.Color is not null) || ((ColorMode == GanttColorMode.Group) && (snapshot.SizeAt(row) > 1) && (snapshot.LevelAt(row) == AutoColorLevel));
+            if (source && (LegendColor(colors.At(row)) is { } value))
             {
                 items.Add(new GanttLegendItem(task.Id, task.Name, value));
             }
         }
 
         return items;
+    }
+
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        foreach (var parameter in parameters)
+        {
+            givenParameters.Add(parameter.Name);
+        }
+
+        return base.SetParametersAsync(parameters);
     }
 
     public async ValueTask DisposeAsync()
@@ -719,6 +718,8 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         StartClock();
     }
 
+    private bool IsBound<T>(EventCallback<T> changed, string name) => changed.HasDelegate && givenParameters.Contains(name);
+
     private double ClampDayWidth(double value)
     {
         var low = Math.Max(0.1, Math.Min(MinDayWidth, ShownMaxDayWidth));
@@ -756,12 +757,11 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             missedFormat = options.Text(uiCulture, static x => x.MissedDeadlineFormat);
         }
 
-        var empty = !ReadOnly && Gantt.CanChangeTasks && !ByResource;
-        var folded = ByResource ? collapsedResources : collapsed;
-        if ((layoutKey is not { } built) || !ReferenceEquals(built.Snapshot, current) || !ReferenceEquals(built.Collapsed, folded) || !ReferenceEquals(built.Filtered, filtered) || (built.Total != ShowTotalRow) || (built.Empty != empty) || (built.ByResource != ByResource) || (built.Hourly != Hourly))
+        var differing = current.DifferingFrom(layout.Snapshot);
+        var rows = Rows with { Total = ShowTotalRow, Empty = !ReadOnly && Gantt.CanChangeTasks && !ByResource };
+        if (!layout.IsFor(current, rows))
         {
-            layoutKey = (current, folded, filtered, ShowTotalRow, empty, ByResource, Hourly);
-            var next = ByResource ? RowLayout.ForResources(current, collapsedResources, ShowTotalRow, filtered, Hourly) : new RowLayout(current, collapsed, ShowTotalRow, empty, filtered);
+            var next = layout.After(current, rows, differing);
             if (!next.SameRows(layout))
             {
                 rowStamp++;
@@ -779,11 +779,10 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             viewColumns = new ViewColumns(columns, Math.Max(0, FrozenColumns));
         }
 
-        var size = PaletteSize;
-        if ((colorsKey is not { } colored) || !ReferenceEquals(colored.Snapshot, current) || (colored.Mode != ColorMode) || (colored.Level != AutoColorLevel) || (colored.Size != size))
+        var coloring = new ColorOptions(ColorMode, AutoColorLevel, PaletteSize);
+        if (!colors.IsFor(current, coloring))
         {
-            colorsKey = (current, ColorMode, AutoColorLevel, size);
-            colors = current.GetColors(ColorMode, AutoColorLevel, size);
+            colors = colors.After(current, coloring, differing);
         }
 
         Axis = CreateAxis(current);
@@ -808,31 +807,25 @@ public sealed partial class MusselGanttView : IAsyncDisposable
             taskClasses.Clear();
         }
 
-        var rowsKey = (current, (Numbering, Hourly, ShownDurationUnit), language, uiCulture.Name, colors, (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, filtered, shownPreview);
-        if (!Equals(rowsKey, tableRowsKey))
+        var rowOptions = ((current.Resources, current.CalendarIndex), (Numbering, Hourly, ShownDurationUnit), (options, language, uiCulture.Name), (TaskPermissions, ReadOnly), (TaskClass, ShowLateTasks, progressAsOf), viewColumns.HasSlack || showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths, viewColumns.HasSlack, showCriticalPath) : ((int, bool, bool, bool)?)null, viewColumns.HasBaseline ? Baseline : null, filtered, shownPreview);
+        if (tableRows.Begin(colors, rowOptions))
         {
-            tableRowsKey = rowsKey;
-            (previousTableRows, tableRows) = (tableRows, previousTableRows);
-            tableRows.Clear();
             totalRow = null;
         }
 
-        var barsKey = (current, (Axis, Hourly, ShownDurationUnit), colors, BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), language, uiCulture.Name, Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, shownPreview);
-        if (!Equals(barsKey, barRowsKey))
+        var barOptions = ((current.Resources, current.CalendarIndex), (Axis, Hourly, ShownDurationUnit), BarLabels, SingleDayBars, RowHeight, (TooltipText, TaskClass, barHeight), (options, language, uiCulture.Name), Numbering, (TaskPermissions, ReadOnly), (ShowLateTasks, ShowProgressLine, progressAsOf), showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null, showBaseline ? Baseline : null, shownPreview);
+        if (barRows.Begin(colors, barOptions))
         {
-            barRowsKey = barsKey;
-            (previousBarRows, barRows) = (barRows, previousBarRows);
-            barRows.Clear();
             totalBar = null;
         }
 
         exportRendered = exportFrames.Count > 0;
     }
 
+    private RowOptions Rows => new(ByResource ? collapsedResources : collapsed) { Filtered = filtered, ByResource = ByResource, Hourly = Hourly };
+
     private RowLayout ShownLayout(GanttSnapshot current) =>
-        (layoutKey is { } built) && ReferenceEquals(built.Snapshot, current) && ReferenceEquals(built.Collapsed, ByResource ? collapsedResources : collapsed) && ReferenceEquals(built.Filtered, filtered) && (built.ByResource == ByResource) && (built.Hourly == Hourly)
-            ? layout
-            : ByResource ? RowLayout.ForResources(current, collapsedResources, false, filtered, Hourly) : new RowLayout(current, collapsed, false, false, filtered);
+        layout.IsFor(current, Rows with { Total = layout.Options.Total, Empty = layout.Options.Empty }) ? layout : new RowLayout(current, Rows);
 
     private GanttTask? LastShownTask(GanttSnapshot current)
     {
@@ -862,12 +855,15 @@ public sealed partial class MusselGanttView : IAsyncDisposable
         return null;
     }
 
+    private TaskInputs InputsOf(GanttTask task, int row) =>
+        new(snapshot.NodeAt(row), null, colors.At(row), PermissionsOf(task), TaskClass is null ? null : ClassesOf(task, row), null, CriticalStateOf(snapshot.Index.Rows.SlotAt(row)));
+
     private string ClassesOf(GanttTask task, int row)
     {
         if (!taskClasses.TryGetValue(task.Id, out var classes))
         {
             var schedule = progressAsOf is { } asOf ? snapshot.ScheduleAt(row, asOf).State : (GanttScheduleState?)null;
-            classes = TaskClasses.Join(TaskClass?.Invoke(task), task.Progress, schedule, ShownCriticalPath()?.Contains(task.Id) ?? false);
+            classes = TaskClasses.Join(TaskClass?.Invoke(task), task.Progress, schedule, showCriticalPath && Critical.StateOf(snapshot.Index.Rows.SlotAt(row)).IsCritical);
             taskClasses[task.Id] = classes;
         }
 

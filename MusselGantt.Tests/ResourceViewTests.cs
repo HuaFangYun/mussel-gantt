@@ -19,21 +19,21 @@ public sealed class ResourceViewTests : BunitContext
     [Fact]
     public void TheResourceRowsNestTeamsPeopleAndTheirLeafTasksAndEndWithTheUnassignedRow()
     {
-        var layout = RowLayout.ForResources(Staffed().Snapshot, [], false);
+        var layout = ByResource(Staffed().Snapshot);
 
         Assert.Equal(["R:t:0", "R:p1:1", "a:2", "b:2", "R:p2:1", "b:2", "m:2", "R:solo:0", "U:0", "u:1"], Describe(layout));
         Assert.Equal((true, true, false, false), (layout.IsParentAt(0), layout.IsParentAt(1), layout.IsParentAt(7), layout.IsParentAt(8)));
         Assert.Equal((3, -1), (layout.AnchorOf(layout.Snapshot.RowOf("b")), layout.AnchorOf(layout.Snapshot.RowOf("g"))));
         Assert.True(layout.Uniform);
         Assert.Equal(10, layout.TotalUnits);
-        Assert.Equal(0, layout.SpanCount);
+        Assert.Equal(0, layout.LinkCount);
         Assert.False(layout.CanToggle(layout.Snapshot.RowOf("g")));
     }
 
     [Fact]
     public void ACollapsedPersonStacksOverlappingTasksIntoLanesAndGrowsTheRow()
     {
-        var layout = RowLayout.ForResources(Staffed().Snapshot, ["p1"], true);
+        var layout = new RowLayout(Staffed().Snapshot, new RowOptions(["p1"]) { ByResource = true, Total = true });
 
         Assert.Equal(["T:0", "R:t:0", "R:p1:1", "R:p2:1", "b:2", "m:2", "R:solo:0", "U:0", "u:1"], Describe(layout));
         Assert.Equal([(1, 0), (2, 1)], layout.LanesAt(2));
@@ -55,8 +55,8 @@ public sealed class ResourceViewTests : BunitContext
         gantt.Add(Task("pm", Nov(2), Nov(2)) with { Start = At(Nov(2), 13), Assignments = [new GanttAssignment("r")] });
         gantt.Add(Milestone("m", Nov(2)) with { Assignments = [new GanttAssignment("r")] });
 
-        var days = RowLayout.ForResources(gantt.Snapshot, ["r"], false);
-        var hours = RowLayout.ForResources(gantt.Snapshot, ["r"], false, null, true);
+        var days = ByResource(gantt.Snapshot, "r");
+        var hours = new RowLayout(gantt.Snapshot, new RowOptions(["r"]) { ByResource = true, Hourly = true });
 
         Assert.Equal([("am", 0), ("pm", 1), ("m", 2)], days.LanesAt(0).Select(x => (gantt.Snapshot.Tasks[x.Row].Id, x.Lane)));
         Assert.Equal([("am", 0), ("pm", 0), ("m", 1)], hours.LanesAt(0).Select(x => (gantt.Snapshot.Tasks[x.Row].Id, x.Lane)));
@@ -65,7 +65,7 @@ public sealed class ResourceViewTests : BunitContext
     [Fact]
     public void ACollapsedTeamHidesItsPeopleAndKeepsOneRow()
     {
-        var layout = RowLayout.ForResources(Staffed().Snapshot, ["t"], false);
+        var layout = ByResource(Staffed().Snapshot, "t");
 
         Assert.Equal(["R:t:0", "R:solo:0", "U:0", "u:1"], Describe(layout));
         Assert.True(layout.Uniform);
@@ -76,7 +76,7 @@ public sealed class ResourceViewTests : BunitContext
     [Fact]
     public void FilteredTasksLeaveTheResourceRowsAndAreCountedOnce()
     {
-        var layout = RowLayout.ForResources(Staffed().Snapshot, ["p1"], false, new HashSet<string>(["b"], StringComparer.Ordinal));
+        var layout = new RowLayout(Staffed().Snapshot, new RowOptions(["p1"]) { ByResource = true, Filtered = new HashSet<string>(["b"], StringComparer.Ordinal) });
 
         Assert.Equal(["R:t:0", "R:p1:1", "R:p2:1", "m:2", "R:solo:0", "U:0", "u:1"], Describe(layout));
         Assert.Equal([(1, 0)], layout.LanesAt(1));
@@ -90,8 +90,8 @@ public sealed class ResourceViewTests : BunitContext
         var task = new GanttTask { Id = "t", Name = "t", Start = S(Nov(2)), Finish = F(Nov(2)), Assignments = [new($"r{depth - 1}")] };
         var snapshot = new GanttSnapshot(1, [task], [], [.. Enumerable.Range(0, depth).Select(static i => new GanttResource { Id = $"r{i}", ParentId = i == 0 ? null : $"r{i - 1}" })], CalendarIndex.Default, null);
 
-        var open = RowLayout.ForResources(snapshot, [], false);
-        var closed = RowLayout.ForResources(snapshot, ["r0"], false);
+        var open = ByResource(snapshot);
+        var closed = ByResource(snapshot, "r0");
 
         Assert.Equal((depth + 2, depth, $"t:{depth}"), (open.Count, open.AnchorOf(0), Describe(open)[depth]));
         Assert.Equal((2, 0), (closed.Count, closed.AnchorOf(0)));
@@ -552,6 +552,8 @@ public sealed class ResourceViewTests : BunitContext
         gantt.ClearHistory();
         return gantt;
     }
+
+    private static RowLayout ByResource(GanttSnapshot snapshot, params string[] collapsed) => new(snapshot, new RowOptions(collapsed) { ByResource = true });
 
     private static string[] Describe(RowLayout layout) =>
     [

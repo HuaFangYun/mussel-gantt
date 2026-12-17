@@ -24,4 +24,8 @@
     <ProjectReference Include="..\MusselGantt\MusselGantt.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\MusselGantt.Core.Tests\RandomEdits.cs" Link="RandomEdits.cs" />
+  </ItemGroup>
+
 </Project>

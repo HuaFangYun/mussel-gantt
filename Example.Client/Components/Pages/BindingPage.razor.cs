@@ -14,9 +14,15 @@ public sealed partial class BindingPage : IDisposable
 
     private bool monday;
 
+    private bool snap;
+
+    private IReadOnlyList<GanttColumn>? columns;
+
+    private double? tableWidth;
+
     public BindingPage()
     {
-        binding = gantt.Bind(plan)
+        binding = gantt.Bind(plan, b => b
             .Tasks(static x => x.Items, t =>
             {
                 t.Create = () => new WorkItem { Id = --temporary };
@@ -28,7 +34,7 @@ public sealed partial class BindingPage : IDisposable
                 r.Create = () => new Worker { Id = --temporary };
                 r.Id(static x => x.Id).Name(static x => x.Name);
             })
-            .Assignments(static x => x.Assignments, static a => a.Task(static x => x.ItemId).Resource(static x => x.WorkerId));
+            .Assignments(static x => x.Assignments, static a => a.Task(static x => x.ItemId).Resource(static x => x.WorkerId)));
         gantt.ClearHistory();
         gantt.Changed += OnChanged;
     }
@@ -60,7 +66,17 @@ public sealed partial class BindingPage : IDisposable
         return task with { Start = start, Finish = finish };
     }
 
+    private static double Snap(double width) => Math.Round(width / 20) * 20;
+
     private void OnChanged(object? sender, GanttChangedEventArgs e) => StateHasChanged();
+
+    private void OnTableWidth(double width) => tableWidth = snap ? Snap(width) : width;
+
+    private void OnColumns(IReadOnlyList<GanttColumn> value)
+    {
+        var before = columns ?? GanttColumn.Defaults;
+        columns = snap ? [.. value.Select(x => before.Any(y => (y.Id == x.Id) && y.Width.Equals(x.Width)) ? x : x with { Width = Snap(x.Width) })] : value;
+    }
 
     private void Save()
     {

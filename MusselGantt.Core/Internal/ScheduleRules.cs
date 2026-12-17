@@ -129,27 +129,5 @@ internal static class ScheduleRules
         return first > second ? first : second;
     }
 
-    public static int Progress(IEnumerable<(double Duration, int Progress)> leaves)
-    {
-        double weighted = 0;
-        double total = 0;
-        var any = false;
-        var complete = true;
-        foreach (var (duration, progress) in leaves)
-        {
-            any = true;
-            weighted += duration * progress;
-            total += duration;
-            complete &= progress == 100;
-        }
-
-        if (total > 0)
-        {
-            return Math.Min(100, (int)Math.Floor((weighted / total) + Tolerance));
-        }
-
-        return any && complete ? 100 : 0;
-    }
-
     private static double Round(double days) => Math.Round(days, 9);
 }

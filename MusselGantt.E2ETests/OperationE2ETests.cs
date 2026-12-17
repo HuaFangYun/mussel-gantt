@@ -85,9 +85,15 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         var knob = sample.Page.Locator(".mussel-gantt-progress-knob");
         await Expect(knob).ToHaveCountAsync(1);
 
-        var done = await SamplePage.RectAsync(sample.Bar("data").Locator(".mussel-gantt-done"));
-        var handle = await SamplePage.RectAsync(knob);
-        Assert.Equal(done[0] + done[2], handle[0] + (handle[2] / 2), 0.5);
+        var done = sample.Bar("data").Locator(".mussel-gantt-done");
+        var gap = await KnobGapAsync(done);
+        for (var i = 0; (i < 20) && (Math.Abs(gap) > 0.5); i++)
+        {
+            await sample.Page.WaitForTimeoutAsync(100);
+            gap = await KnobGapAsync(done);
+        }
+
+        Assert.InRange(gap, -0.5, 0.5);
     }
 
     [Theory]
@@ -452,6 +458,9 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
             _ => day
         };
     }
+
+    private static Task<double> KnobGapAsync(ILocator done) =>
+        done.EvaluateAsync<double>("e => { const knob = document.querySelector('.mussel-gantt-progress-knob').getBoundingClientRect(); return knob.x + (knob.width / 2) - e.getBoundingClientRect().right; }");
 
     private async Task<SamplePage> OpenAsync(string path, string mode) =>
         opened = await app.OpenAsync(path, ForcedMode ?? mode).ConfigureAwait(true);

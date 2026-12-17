@@ -9,15 +9,9 @@ internal sealed record BindingRefusal(GanttReason Reason, string Message)
 
 internal interface IBindingSide
 {
-    string ListName { get; }
+    IBoundItems Items { get; }
 
-    bool ListReplaced { get; }
-
-    bool CanChangeItems { get; }
-
-    bool IsDirty { get; }
-
-    BindingRefusal? Check(GanttSnapshot before, GanttSnapshot after, ChangeSet changes);
+    BindingRefusal? Check(IElementReader before, IElementReader after, ChangeSet changes);
 
     BindingRefusal? CheckTaskId(string taskId);
 
@@ -30,8 +24,6 @@ internal interface IBindingSide
     void RenameTask(GanttIdChange change, GanttSnapshot after);
 
     void RenameResource(GanttIdChange change, GanttSnapshot after);
-
-    void MarkAll();
 
     void ApplyRenames();
 
@@ -92,9 +84,9 @@ internal sealed class BindingHub(Gantt gantt)
 
     public bool IsWriting => writing > 0;
 
-    public bool CanChangeTasks => Tasks?.CanChangeItems ?? true;
+    public bool CanChangeTasks => Tasks?.Items.CanChange ?? true;
 
-    public bool CanChangeDependencies => Dependencies?.CanChangeItems ?? true;
+    public bool CanChangeDependencies => Dependencies?.Items.CanChange ?? true;
 
     private IEnumerable<IBindingSide> Sides
     {
@@ -126,7 +118,7 @@ internal sealed class BindingHub(Gantt gantt)
 
     public string NewResourceId() => Resources?.NewId() ?? GanttIds.Create();
 
-    public BindingRefusal? Check(GanttSnapshot before, GanttSnapshot after, ChangeSet changes) =>
+    public BindingRefusal? Check(IElementReader before, IElementReader after, ChangeSet changes) =>
         taking ? null : Sides.Select(x => x.Check(before, after, changes)).FirstOrDefault(static x => x is not null);
 
     public BindingRefusal? CheckTaskId(string id) => Sides.Select(x => x.CheckTaskId(id)).FirstOrDefault(static x => x is not null);
@@ -181,7 +173,7 @@ internal sealed class BindingHub(Gantt gantt)
 
     public void Refresh()
     {
-        if (Sides.Any(static x => x.ListReplaced))
+        if (Sides.Any(static x => x.Items.IsReplaced))
         {
             reloadPending = true;
         }
@@ -189,7 +181,7 @@ internal sealed class BindingHub(Gantt gantt)
         {
             foreach (var side in Sides)
             {
-                side.MarkAll();
+                side.Items.MarkAll();
             }
         }
 
@@ -209,7 +201,7 @@ internal sealed class BindingHub(Gantt gantt)
             return;
         }
 
-        if (Sides.Any(x => x.ListReplaced && (String.IsNullOrEmpty(propertyName) || String.Equals(x.ListName, propertyName, StringComparison.Ordinal))))
+        if (Sides.Any(x => x.Items.IsReplaced && (String.IsNullOrEmpty(propertyName) || String.Equals(x.Items.ListName, propertyName, StringComparison.Ordinal))))
         {
             RequestReload();
         }
@@ -239,7 +231,7 @@ internal sealed class BindingHub(Gantt gantt)
                     reloadPending = false;
                     Reload();
                 }
-                else if (Sides.Any(static x => x.IsDirty))
+                else if (Sides.Any(static x => x.Items.IsDirty))
                 {
                     Take();
                 }
@@ -323,6 +315,11 @@ internal sealed class BindingHub(Gantt gantt)
             taking = false;
             foreach (var side in Sides)
             {
+                if (!applied)
+                {
+                    side.Items.Drop();
+                }
+
                 side.EndApply(applied);
             }
         }

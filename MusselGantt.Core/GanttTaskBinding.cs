@@ -1,7 +1,6 @@
 namespace MusselGantt;
 
-using System.Collections.Specialized;
-using System.ComponentModel;
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
 using System.Runtime.CompilerServices;
@@ -13,35 +12,15 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 {
     private readonly BindingHub hub;
 
-    private readonly string listName;
-
-    private readonly Func<IList<TItem>?> source;
+    private readonly BoundItems<TItem, string> bound;
 
     private readonly Dictionary<string, TItem> items = new(StringComparer.Ordinal);
 
-    private readonly Dictionary<TItem, string> ids = new(ReferenceEqualityComparer.Instance);
-
     private readonly Dictionary<string, TItem> pending = new(StringComparer.Ordinal);
 
-    private readonly Dictionary<string, TItem> incoming = new(StringComparer.Ordinal);
-
-    private readonly HashSet<TItem> dirty = new(ReferenceEqualityComparer.Instance);
-
-    private readonly HashSet<string> names = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (TItem Item, int Index)> incoming = new(StringComparer.Ordinal);
 
     private readonly ConditionalWeakTable<GanttTask, TItem> remembered = [];
-
-    private List<(TItem Item, string Id)> loaded = [];
-
-    private IList<TItem>? loadedList;
-
-    private IList<TItem>? list;
-
-    private INotifyCollectionChanged? observed;
-
-    private bool membership;
-
-    private bool all;
 
     private BoundId<TItem>? id;
 
@@ -80,21 +59,12 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
     internal GanttTaskBinding(BindingHub hub, string listName, Func<IList<TItem>?> source)
     {
         this.hub = hub;
-        this.listName = listName;
-        this.source = source;
+        bound = new BoundItems<TItem, string>(hub, listName, "tasks", source);
     }
 
     public Func<TItem>? Create { get; set; }
 
-    string IBindingSide.ListName => listName;
-
-    bool IBindingSide.ListReplaced => !ReferenceEquals(list, source());
-
-    bool IBindingSide.CanChangeItems => CanChangeItems;
-
-    bool IBindingSide.IsDirty => membership || all || (dirty.Count > 0);
-
-    private bool CanChangeItems => list is { IsReadOnly: false };
+    IBoundItems IBindingSide.Items => bound;
 
     public GanttTaskBinding<TItem> Id(Expression<Func<TItem, string?>> property) => Set(out id, BoundId<TItem>.Of(property));
 
@@ -176,13 +146,13 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         }
 
         BindingItems.RequireConstructor(Create);
-        string?[] bound = [id.Name, name?.Name, kind?.Name, start.Name, finish.Name, deadline?.Name, progress?.Name, mode?.Name, constraintType?.Name, constraintDate?.Name, parent?.Name, order?.Name, notes?.Name, color?.Name, calendar?.Name, ignoreResourceCalendars?.Name];
-        names.UnionWith(bound.OfType<string>());
+        string?[] names = [id.Name, name?.Name, kind?.Name, start.Name, finish.Name, deadline?.Name, progress?.Name, mode?.Name, constraintType?.Name, constraintDate?.Name, parent?.Name, order?.Name, notes?.Name, color?.Name, calendar?.Name, ignoreResourceCalendars?.Name];
+        bound.Names.UnionWith(names.OfType<string>());
     }
 
     List<GanttTask> ITaskSide.Read(GanttSnapshot current)
     {
-        var next = source();
+        var next = bound.Source;
         var read = new List<(TItem Item, string Id)>();
         var tasks = new Dictionary<string, GanttTask>(StringComparer.Ordinal);
         var children = new Dictionary<string, List<(int Order, int Index, string Id)>>(StringComparer.Ordinal);
@@ -250,14 +220,13 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             throw new GanttException($"The parents of the task '{tasks.Keys.First(x => !result.Exists(y => String.Equals(y.Id, x, StringComparison.Ordinal)))}' make a cycle.");
         }
 
-        loaded = read;
-        loadedList = next;
+        bound.Load(next, read);
         return result;
     }
 
     string ITaskSide.NewId()
     {
-        if (!CanChangeItems)
+        if (!bound.CanChange)
         {
             return GanttIds.Create();
         }
@@ -270,7 +239,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             hub.Run(() => id.Write(item, taskId));
         }
 
-        if (items.ContainsKey(taskId) || pending.ContainsKey(taskId) || hub.Gantt.Snapshot.Contains(taskId))
+        if (items.ContainsKey(taskId) || pending.ContainsKey(taskId) || (hub.Gantt.Find(taskId) is not null))
         {
             throw new GanttException($"The task '{taskId}' already exists.") { Reason = new GanttReason(GanttReasonKind.NotAllowed) };
         }
@@ -279,9 +248,9 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         return taskId;
     }
 
-    BindingRefusal? IBindingSide.Check(GanttSnapshot before, GanttSnapshot after, ChangeSet changes)
+    BindingRefusal? IBindingSide.Check(IElementReader before, IElementReader after, ChangeSet changes)
     {
-        if (((changes.Tasks.Added.Count > 0) || (changes.Tasks.Deleted.Count > 0)) && !CanChangeItems)
+        if (((changes.Tasks.Added.Count > 0) || (changes.Tasks.Deleted.Count > 0)) && !bound.CanChange)
         {
             return BindingRefusal.ReadOnly("tasks");
         }
@@ -326,104 +295,69 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
     void IBindingSide.Rebind(GanttSnapshot snapshot)
     {
-        UntrackAll();
+        items.Clear();
         pending.Clear();
         incoming.Clear();
-        membership = false;
-        all = false;
-        list = loadedList;
-        loadedList = null;
-        Observe(list);
-        foreach (var (item, taskId) in loaded)
+        foreach (var (item, taskId) in bound.Bind())
         {
-            Track(item, taskId);
+            items.Add(taskId, item);
             var task = snapshot.Find(taskId)!;
-            remembered.AddOrUpdate(task, item);
             WriteTask(item, task, snapshot.WorkOf(task));
         }
-
-        loaded = [];
     }
 
     void IBindingSide.Write(GanttChangedEventArgs e)
     {
         foreach (var taskId in e.DeletedTasks)
         {
-            if ((Untrack(taskId) is { } item) && CanChangeItems)
-            {
-                BindingItems.Remove(list!, item);
-            }
+            Leave(e.Before, taskId);
         }
 
-        foreach (var task in e.AddedTasks.Select(e.After.Find).OfType<GanttTask>().OrderBy(x => e.After.GetRowNumber(x.Id)))
+        var places = bound.CanChange ? new TaskPlaces<TItem>(e.After, bound, items, order is null ? e.AddedTasks.Concat(e.UpdatedTasks.Where(x => IsMoved(e, x))) : e.AddedTasks) : null;
+        foreach (var task in InOrder(e.After, e.AddedTasks))
         {
-            if (incoming.Remove(task.Id, out var arrived))
+            if (Arrive(task.Id))
             {
-                Track(arrived, task.Id);
-                remembered.AddOrUpdate(task, arrived);
-                WriteTask(arrived, task, e.After.WorkOf(task));
-                continue;
+                WriteTask(items[task.Id], task, e.After.WorkOf(task));
             }
-
-            if (!CanChangeItems)
+            else if (places is not null)
             {
-                continue;
+                var item = pending.Remove(task.Id, out var created) ? created : remembered.TryGetValue(task, out var kept) && !bound.Contains(kept) ? kept : BindingItems.New(Create);
+                items[task.Id] = item;
+                bound.Track(item, task.Id);
+                WriteTask(item, task, e.After.WorkOf(task));
+                places.Insert(task, item);
             }
-
-            var item = pending.Remove(task.Id, out var created) ? created : remembered.TryGetValue(task, out var kept) ? kept : BindingItems.New(Create);
-            Track(item, task.Id);
-            remembered.AddOrUpdate(task, item);
-            WriteTask(item, task, e.After.WorkOf(task));
-            list!.Insert(InsertPosition(e.After, task), item);
         }
 
         foreach (var taskId in e.UpdatedTasks)
         {
-            if (incoming.Remove(taskId, out var arrived))
+            if (incoming.ContainsKey(taskId))
             {
-                Untrack(taskId);
-                Track(arrived, taskId);
+                Leave(e.Before, taskId);
+                Arrive(taskId);
             }
 
-            if (items.TryGetValue(taskId, out var item) && !dirty.Contains(item) && (e.After.Find(taskId) is { } task))
+            if (items.TryGetValue(taskId, out var item) && (e.After.Find(taskId) is { } task))
             {
-                remembered.AddOrUpdate(task, item);
-                WriteTask(item, task, e.After.WorkOf(task));
-            }
-        }
-
-        if ((order is null) && CanChangeItems)
-        {
-            foreach (var task in e.UpdatedTasks.Where(x => (e.GetTaskChanges(x) & GanttChangeParts.Parent) != 0).Select(e.After.Find).OfType<GanttTask>().OrderBy(x => e.After.GetRowNumber(x.Id)))
-            {
-                Relocate(e.After, task);
+                remembered.AddOrUpdate(e.Before.Find(taskId)!, item);
+                if (!bound.IsWaiting(item))
+                {
+                    WriteTask(item, task, e.After.WorkOf(task));
+                }
             }
         }
 
-        var (parents, topLevel) = TouchedParents(e);
         if (order is not null)
         {
-            foreach (var parentId in parents)
+            foreach (var siblings in TouchedSiblings(e))
             {
-                Renumber(e.After.GetChildren(parentId));
-            }
-
-            if (topLevel)
-            {
-                Renumber(e.After.TopLevel);
+                Renumber(siblings);
             }
         }
-        else if (CanChangeItems)
+        else
         {
-            foreach (var parentId in parents)
-            {
-                Arrange(e.After, e.After.GetChildren(parentId));
-            }
-
-            if (topLevel)
-            {
-                Arrange(e.After, e.After.TopLevel);
-            }
+            places?.Arrange(x => (e.GetTaskChanges(x) & GanttChangeParts.Parent) != 0);
         }
     }
 
@@ -435,19 +369,13 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         }
 
         items[change.NewId] = item;
-        ids[item] = change.NewId;
+        bound.Track(item, change.NewId);
         id!.Write(item, change.NewId);
-        remembered.AddOrUpdate(after.Find(change.NewId)!, item);
-        foreach (var child in after.GetChildren(change.NewId))
+        foreach (var child in parent is not null ? after.GetChildren(change.NewId) : [])
         {
-            if (items.TryGetValue(child.Id, out var childItem))
+            if (items.TryGetValue(child.Id, out var childItem) && String.Equals(parent!.Read(childItem), change.OldId, StringComparison.Ordinal))
             {
-                if ((parent is not null) && String.Equals(parent.Read(childItem), change.OldId, StringComparison.Ordinal))
-                {
-                    parent.Write(childItem, change.NewId);
-                }
-
-                remembered.AddOrUpdate(child, childItem);
+                parent.Write(childItem, change.NewId);
             }
         }
     }
@@ -456,15 +384,12 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
     {
     }
 
-    void IBindingSide.MarkAll() => all = true;
-
     void IBindingSide.ApplyRenames()
     {
         var renames = new List<(string OldId, string NewId)>();
-        IEnumerable<TItem> candidates = all ? ids.Keys : dirty;
-        foreach (var item in candidates)
+        foreach (var item in bound.Waiting)
         {
-            var known = ids[item];
+            var known = bound.KeyOf(item);
             var now = id!.Read(item) ?? throw new GanttException($"The task '{known}' has no ID.");
             if (!String.Equals(now, known, StringComparison.Ordinal))
             {
@@ -480,24 +405,9 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
     void IBindingSide.Apply(SnapshotEditor editor)
     {
-        var scan = membership || all;
-        List<TItem> changed = all ? [.. ids.Keys] : [.. dirty];
-        membership = false;
-        all = false;
-        dirty.Clear();
-        if (!scan && (changed.Count == 0))
+        if (bound.Take() is not { } taken)
         {
             return;
-        }
-
-        var current = list ?? [];
-        var positions = new Dictionary<TItem, int>(ReferenceEqualityComparer.Instance);
-        for (var i = 0; i < current.Count; i++)
-        {
-            if (!positions.TryAdd(current[i], i))
-            {
-                throw new GanttException($"The item at {i} in the list of the tasks appears more than once.");
-            }
         }
 
         var arrange = new HashSet<string>(StringComparer.Ordinal);
@@ -514,24 +424,22 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             }
         }
 
-        if (scan)
+        var removed = bound.TakeReplacements(taken, items, id!.Read);
+        if (removed.Count > 0)
         {
-            var removed = ids.Where(x => !positions.ContainsKey(x.Key)).Select(static x => x.Value).ToList();
-            TakeReplacements(editor, current, removed, changed);
-            if (removed.Count > 0)
+            taken.Moved.AddRange(MoveOut(editor, taken.Changed, removed));
+            editor.DeleteTasks(removed);
+            if (!bound.CanChange && editor.Changes.Tasks.Deleted.Exists(x => items.TryGetValue(x, out var item) && (bound.IndexOf(item) >= 0)))
             {
-                editor.DeleteTasks(removed);
-                if (!CanChangeItems && ids.Any(x => positions.ContainsKey(x.Key) && (editor.Find(x.Value) is null)))
-                {
-                    throw new GanttException("The subtasks of a removed task are still in the list.");
-                }
+                throw new GanttException("The subtasks of a removed task are still in the list.");
             }
         }
 
         var deferred = new List<TItem>();
-        foreach (var item in changed)
+        foreach (var item in taken.Changed)
         {
-            if (!ids.TryGetValue(item, out var taskId) || (editor.Find(taskId) is not { } existing))
+            var taskId = bound.KeyOf(item);
+            if (editor.Find(taskId) is not { } existing)
             {
                 continue;
             }
@@ -547,11 +455,11 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         }
 
         var sequence = new List<string>();
-        var arriving = new Dictionary<string, (TItem Item, GanttTask Task)>(StringComparer.Ordinal);
-        foreach (var item in scan ? current.Where(x => !ids.ContainsKey(x)) : [])
+        var arriving = new Dictionary<string, (TItem Item, int Index, GanttTask Task)>(StringComparer.Ordinal);
+        foreach (var (item, index) in taken.Arrived)
         {
-            var taskId = id!.Read(item) ?? id.Create() ?? throw new GanttException($"The task at {positions[item]} in the list has no ID.");
-            if ((editor.Find(taskId) is not null) || !arriving.TryAdd(taskId, (item, ReadTask(item, taskId, null, x => editor.WorkOf(x, false)))))
+            var taskId = id!.Read(item) ?? id.Create() ?? throw new GanttException($"The task at {index} in the list has no ID.");
+            if ((editor.Find(taskId) is not null) || !arriving.TryAdd(taskId, (item, index, ReadTask(item, taskId, null, x => editor.WorkOf(x, false)))))
             {
                 throw new GanttException($"The task '{taskId}' already exists.");
             }
@@ -576,9 +484,9 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
             for (var i = chain.Count - 1; i >= 0; i--)
             {
-                var (item, task) = arriving[chain[i]];
+                var (item, index, task) = arriving[chain[i]];
                 editor.TakeTask(owners.Contains(task.Id) ? AsGroup(task) : task);
-                incoming[task.Id] = item;
+                incoming[task.Id] = (item, index);
                 done.Add(task.Id);
                 Touch(task.ParentId);
             }
@@ -604,44 +512,33 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
             deferred = waiting;
         }
 
-        if (scan)
+        foreach (var item in taken.Moved)
         {
-            topLevel = true;
-            arrange.UnionWith(ids.Values.Concat(incoming.Keys).Where(editor.IsGroup));
+            if (editor.Find(bound.KeyOf(item)) is { } task)
+            {
+                Touch(task.ParentId);
+            }
         }
 
         foreach (var parentId in arrange.Where(editor.IsGroup))
         {
-            ArrangeModel(editor, parentId, positions);
+            ArrangeModel(editor, parentId);
         }
 
         if (topLevel)
         {
-            ArrangeModel(editor, null, positions);
+            ArrangeModel(editor, null);
         }
     }
 
-    void IBindingSide.EndApply(bool applied)
-    {
-        incoming.Clear();
-        if (!applied)
-        {
-            dirty.Clear();
-            membership = false;
-            all = false;
-        }
-    }
+    void IBindingSide.EndApply(bool applied) => incoming.Clear();
 
     void IBindingSide.Detach()
     {
-        UntrackAll();
+        bound.Detach();
+        items.Clear();
         pending.Clear();
         incoming.Clear();
-        membership = false;
-        all = false;
-        Observe(null);
-        list = null;
-        loadedList = null;
     }
 
     private static GanttTask AsGroup(GanttTask task)
@@ -657,131 +554,60 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         return this;
     }
 
-    private void Observe(IEnumerable<TItem>? next)
+    private static bool IsMoved(GanttChangedEventArgs e, string taskId) => (e.GetTaskChanges(taskId) & (GanttChangeParts.Parent | GanttChangeParts.Order)) != 0;
+
+    private static IEnumerable<GanttTask> InOrder(GanttSnapshot snapshot, IEnumerable<string> taskIds) =>
+        taskIds.Select(snapshot.Find).OfType<GanttTask>().OrderBy(x => snapshot.RowOf(x.Id));
+
+    private void Leave(GanttSnapshot before, string taskId)
     {
-        var notifier = next as INotifyCollectionChanged;
-        if (ReferenceEquals(observed, notifier))
+        if (items.Remove(taskId, out var item))
         {
-            return;
-        }
-
-        if (observed is not null)
-        {
-            observed.CollectionChanged -= OnListChanged;
-        }
-
-        observed = notifier;
-        if (observed is not null)
-        {
-            observed.CollectionChanged += OnListChanged;
+            remembered.AddOrUpdate(before.Find(taskId)!, item);
+            bound.Remove(item);
         }
     }
 
-    private void OnListChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    private bool Arrive(string taskId)
     {
-        if (hub.IsWriting)
+        if (!incoming.Remove(taskId, out var arrived))
         {
-            return;
+            return false;
         }
 
-        if (e.Action == NotifyCollectionChangedAction.Reset)
-        {
-            hub.RequestReload();
-            return;
-        }
-
-        membership = true;
-        hub.Sync();
+        items[taskId] = arrived.Item;
+        bound.Track(arrived.Item, taskId, arrived.Index);
+        return true;
     }
 
-    private void OnItemChanged(object? sender, PropertyChangedEventArgs e)
+    private List<TItem> MoveOut(SnapshotEditor editor, List<TItem> changed, IEnumerable<string> removed)
     {
-        if (hub.IsWriting || (sender is not TItem item) || !ids.ContainsKey(item))
-        {
-            return;
-        }
-
-        if (!String.IsNullOrEmpty(e.PropertyName) && !names.Contains(e.PropertyName))
-        {
-            return;
-        }
-
-        dirty.Add(item);
-        hub.Sync();
-    }
-
-    private void Track(TItem item, string taskId)
-    {
-        items[taskId] = item;
-        if (ids.TryAdd(item, taskId))
-        {
-            if (item is INotifyPropertyChanged notifier)
-            {
-                notifier.PropertyChanged += OnItemChanged;
-            }
-        }
-        else
-        {
-            ids[item] = taskId;
-        }
-    }
-
-    private TItem? Untrack(string taskId)
-    {
-        if (!items.Remove(taskId, out var item))
-        {
-            return null;
-        }
-
-        ids.Remove(item);
-        dirty.Remove(item);
-        if (item is INotifyPropertyChanged notifier)
-        {
-            notifier.PropertyChanged -= OnItemChanged;
-        }
-
-        return item;
-    }
-
-    private void UntrackAll()
-    {
-        foreach (var item in ids.Keys)
-        {
-            if (item is INotifyPropertyChanged notifier)
-            {
-                notifier.PropertyChanged -= OnItemChanged;
-            }
-        }
-
-        items.Clear();
-        ids.Clear();
-        dirty.Clear();
-    }
-
-    private void TakeReplacements(SnapshotEditor editor, IEnumerable<TItem> current, List<string> removed, List<TItem> changed)
-    {
-        if (removed.Count == 0)
-        {
-            return;
-        }
-
         var gone = new HashSet<string>(removed, StringComparer.Ordinal);
-        foreach (var item in current)
+        var result = new List<TItem>();
+        foreach (var item in parent is not null ? changed : [])
         {
-            if (!ids.ContainsKey(item) && (id!.Read(item) is { } taskId) && gone.Remove(taskId))
+            var taskId = bound.KeyOf(item);
+            if ((editor.Find(taskId)?.ParentId is { } parentId) && !String.Equals(parent!.Read(item), parentId, StringComparison.Ordinal) && IsUnder(editor, parentId, gone))
             {
-                Untrack(taskId);
-                Track(item, taskId);
-                if (editor.Find(taskId) is { } task)
-                {
-                    remembered.AddOrUpdate(task, item);
-                }
-
-                changed.Add(item);
+                editor.MoveTask(taskId, null, null);
+                result.Add(item);
             }
         }
 
-        removed.RemoveAll(x => !gone.Contains(x));
+        return result;
+    }
+
+    private static bool IsUnder(SnapshotEditor editor, string taskId, HashSet<string> gone)
+    {
+        for (var current = taskId; current is not null; current = editor.Find(current)?.ParentId)
+        {
+            if (gone.Contains(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool Waits(SnapshotEditor editor, GanttTask task) =>
@@ -789,7 +615,7 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
 
     private bool TakeDeferred(SnapshotEditor editor, TItem item, Action<string?> touch, bool force)
     {
-        var taskId = ids[item];
+        var taskId = bound.KeyOf(item);
         var existing = editor.Find(taskId)!;
         var task = ReadTask(item, taskId, existing, x => editor.WorkOf(x, editor.IsGroup(x.Id)));
         if (!force && Waits(editor, task))
@@ -810,30 +636,30 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         }
     }
 
-    private void ArrangeModel(SnapshotEditor editor, string? parentId, Dictionary<TItem, int> positions)
+    private void ArrangeModel(SnapshotEditor editor, string? parentId)
     {
         var children = editor.ChildIds(parentId).ToArray();
-        if (children.Length < 2)
+        var places = children.Select(PlaceOf).ToArray();
+        if (places.Zip(places.Skip(1), static (x, y) => x.CompareTo(y)).All(static x => x < 0))
         {
             return;
         }
 
-        var desired = children
-            .Select((x, i) => (Id: x, Item: items.GetValueOrDefault(x) ?? incoming.GetValueOrDefault(x), Index: i))
-            .OrderBy(x => (x.Item is not null) && (order is not null) ? order.Read(x.Item) : 0)
-            .ThenBy(x => (x.Item is not null) && positions.TryGetValue(x.Item, out var position) ? position : Int32.MaxValue)
-            .ThenBy(static x => x.Index)
-            .Select(static x => x.Id)
-            .ToArray();
-        if (desired.SequenceEqual(children, StringComparer.Ordinal))
+        Array.Sort(places, children);
+        var kept = BindingItems.LongestIncreasing([.. places.Select(static x => x.Current)]);
+        for (var i = children.Length - 1; i >= 0; i--)
         {
-            return;
+            if (!kept[i])
+            {
+                editor.MoveTask(children[i], parentId, i + 1 < children.Length ? children[i + 1] : null);
+            }
         }
+    }
 
-        for (var i = desired.Length - 1; i >= 0; i--)
-        {
-            editor.MoveTask(desired[i], parentId, i + 1 < desired.Length ? desired[i + 1] : null);
-        }
+    private (int Order, int Index, int Current) PlaceOf(string taskId, int current)
+    {
+        var (item, index) = incoming.TryGetValue(taskId, out var arrived) ? arrived : items.TryGetValue(taskId, out var known) ? (known, bound.IndexOf(known)) : (null, -1);
+        return ((item is not null) && (order is not null) ? order.Read(item) : 0, index < 0 ? Int32.MaxValue : index, current);
     }
 
     private GanttTask ReadTask(TItem item, string taskId, GanttTask? existing, Func<GanttTask, WorkCalendar> workOf)
@@ -915,175 +741,63 @@ public sealed class GanttTaskBinding<[DynamicallyAccessedMembers(DynamicallyAcce
         return Set(out field, value);
     }
 
-    private (HashSet<string> Parents, bool TopLevel) TouchedParents(GanttChangedEventArgs e)
+    private static List<ImmutableArray<GanttTask>> TouchedSiblings(GanttChangedEventArgs e)
     {
         var parents = new HashSet<string>(StringComparer.Ordinal);
         var topLevel = false;
-        void Touch(string? parentId, GanttSnapshot snapshot)
+        void Touch(GanttSnapshot snapshot, string taskId)
         {
-            if (parentId is null)
+            if (snapshot.Find(taskId) is not { } task)
+            {
+                return;
+            }
+
+            if (task.ParentId is null)
             {
                 topLevel = true;
             }
-            else if (snapshot.Contains(parentId))
+            else if (e.After.Contains(task.ParentId))
             {
-                parents.Add(parentId);
+                parents.Add(task.ParentId);
             }
         }
 
         foreach (var taskId in e.AddedTasks)
         {
-            Touch(e.After.Find(taskId)?.ParentId, e.After);
+            Touch(e.After, taskId);
         }
 
-        foreach (var taskId in order is not null ? e.DeletedTasks : [])
+        foreach (var taskId in e.DeletedTasks)
         {
-            Touch(e.Before.Find(taskId)?.ParentId, e.After);
+            Touch(e.Before, taskId);
         }
 
         foreach (var taskId in e.UpdatedTasks)
         {
-            if ((e.GetTaskChanges(taskId) & (GanttChangeParts.Parent | GanttChangeParts.Order)) != 0)
+            if (IsMoved(e, taskId))
             {
-                Touch(e.Before.Find(taskId)?.ParentId, e.After);
-                Touch(e.After.Find(taskId)?.ParentId, e.After);
+                Touch(e.Before, taskId);
+                Touch(e.After, taskId);
             }
         }
 
-        return (parents, topLevel);
+        var result = parents.Select(e.After.GetChildren).ToList();
+        if (topLevel)
+        {
+            result.Add(e.After.TopLevel);
+        }
+
+        return result;
     }
 
-    private void Renumber(IReadOnlyList<GanttTask> siblings)
+    private void Renumber(ImmutableArray<GanttTask> siblings)
     {
-        for (var i = 0; i < siblings.Count; i++)
+        for (var i = 0; i < siblings.Length; i++)
         {
-            if (items.TryGetValue(siblings[i].Id, out var item) && !dirty.Contains(item))
+            if (items.TryGetValue(siblings[i].Id, out var item) && !bound.IsWaiting(item))
             {
                 order!.Write(item, i);
             }
         }
-    }
-
-    private void Arrange(GanttSnapshot snapshot, IEnumerable<GanttTask> siblings)
-    {
-        var previous = -1;
-        string? previousId = null;
-        foreach (var sibling in siblings)
-        {
-            if (!items.TryGetValue(sibling.Id, out var item))
-            {
-                continue;
-            }
-
-            var position = BindingItems.IndexOf(list!, item);
-            if ((previousId is not null) && (position < previous))
-            {
-                var block = BlockOf(snapshot, position, sibling.Id);
-                var moved = new List<TItem>(block);
-                for (var i = 0; i < block; i++)
-                {
-                    moved.Add(list![position]);
-                    list.RemoveAt(position);
-                }
-
-                var at = EndOf(snapshot, BindingItems.IndexOf(list!, items[previousId]), previousId) + 1;
-                for (var i = 0; i < moved.Count; i++)
-                {
-                    list!.Insert(at + i, moved[i]);
-                }
-
-                position = at;
-            }
-
-            previous = position;
-            previousId = sibling.Id;
-        }
-    }
-
-    private void Relocate(GanttSnapshot snapshot, GanttTask task)
-    {
-        if (!items.TryGetValue(task.Id, out var item) || (BindingItems.IndexOf(list!, item) is not (var position and >= 0)))
-        {
-            return;
-        }
-
-        var block = BlockOf(snapshot, position, task.Id);
-        var moved = new List<TItem>(block);
-        for (var i = 0; i < block; i++)
-        {
-            moved.Add(list![position]);
-            list.RemoveAt(position);
-        }
-
-        var at = InsertPosition(snapshot, task);
-        for (var i = 0; i < moved.Count; i++)
-        {
-            list!.Insert(at + i, moved[i]);
-        }
-    }
-
-    private int InsertPosition(GanttSnapshot snapshot, GanttTask task)
-    {
-        var siblings = task.ParentId is { } parentId ? snapshot.GetChildren(parentId) : snapshot.TopLevel;
-        var at = 0;
-        while ((at < siblings.Length) && !String.Equals(siblings[at].Id, task.Id, StringComparison.Ordinal))
-        {
-            at++;
-        }
-
-        for (var i = at - 1; i >= 0; i--)
-        {
-            if (items.TryGetValue(siblings[i].Id, out var previous))
-            {
-                var position = BindingItems.IndexOf(list!, previous);
-                if (position >= 0)
-                {
-                    return EndOf(snapshot, position, siblings[i].Id) + 1;
-                }
-            }
-        }
-
-        var next = -1;
-        for (var i = at + 1; (i < siblings.Length) && (next < 0); i++)
-        {
-            next = items.TryGetValue(siblings[i].Id, out var item) ? BindingItems.IndexOf(list!, item) : -1;
-        }
-
-        var under = (task.ParentId is { } owner) && items.TryGetValue(owner, out var parentItem) ? BindingItems.IndexOf(list!, parentItem) : -1;
-        if (under >= 0)
-        {
-            return next >= 0 ? Math.Min(under + 1, next) : under + 1;
-        }
-
-        return next >= 0 ? next : list!.Count;
-    }
-
-    private int BlockOf(GanttSnapshot snapshot, int position, string taskId) => EndOf(snapshot, position, taskId) - position + 1;
-
-    private int EndOf(GanttSnapshot snapshot, int position, string taskId)
-    {
-        var end = position;
-        while ((end + 1 < list!.Count) && ids.TryGetValue(list[end + 1], out var next) && IsDescendant(snapshot, next, taskId))
-        {
-            end++;
-        }
-
-        return end;
-    }
-
-    private static bool IsDescendant(GanttSnapshot snapshot, string taskId, string ancestorId)
-    {
-        var current = snapshot.Find(taskId)?.ParentId;
-        while (current is not null)
-        {
-            if (String.Equals(current, ancestorId, StringComparison.Ordinal))
-            {
-                return true;
-            }
-
-            current = snapshot.Find(current)?.ParentId;
-        }
-
-        return false;
     }
 }

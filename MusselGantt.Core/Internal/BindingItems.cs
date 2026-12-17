@@ -32,27 +32,31 @@ internal static class BindingItems
         }
     }
 
-    public static int IndexOf<TItem>(IList<TItem> list, TItem item)
-        where TItem : class
+    public static bool[] LongestIncreasing(int[] values)
     {
-        for (var i = 0; i < list.Count; i++)
+        var tails = new List<int>();
+        var previous = new int[values.Length];
+        for (var i = 0; i < values.Length; i++)
         {
-            if (ReferenceEquals(list[i], item))
+            var low = 0;
+            var high = tails.Count;
+            while (low < high)
             {
-                return i;
+                var middle = (low + high) / 2;
+                (low, high) = values[tails[middle]] < values[i] ? (middle + 1, high) : (low, middle);
             }
+
+            previous[i] = low > 0 ? tails[low - 1] : -1;
+            tails.RemoveRange(low, Math.Min(1, tails.Count - low));
+            tails.Insert(low, i);
         }
 
-        return -1;
-    }
-
-    public static void Remove<TItem>(IList<TItem> list, TItem item)
-        where TItem : class
-    {
-        var index = IndexOf(list, item);
-        if (index >= 0)
+        var result = new bool[values.Length];
+        for (var i = tails.Count > 0 ? tails[^1] : -1; i >= 0; i = previous[i])
         {
-            list.RemoveAt(index);
+            result[i] = true;
         }
+
+        return result;
     }
 }

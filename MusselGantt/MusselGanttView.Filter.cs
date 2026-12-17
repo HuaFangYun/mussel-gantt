@@ -90,6 +90,11 @@ public sealed partial class MusselGanttView
         HoldAnchor();
         taskFilter = null;
         filtered = null;
+        if (IsBound(TaskFilterChanged, nameof(TaskFilter)))
+        {
+            filterParameter = null;
+        }
+
         StateHasChanged();
         await NotifyAsync(TaskFilterChanged, null).ConfigureAwait(true);
         await ShowFilteredAsync().ConfigureAwait(true);

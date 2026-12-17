@@ -10,6 +10,11 @@ public sealed partial class MusselGanttView
 
     private GanttPreview? ShownPreview => previewing?.Plan.Preview;
 
+    internal static int MovedTasks(GanttPreview preview) => Changed(preview).Count(x => Moved(preview, x) is not null);
+
+    internal static int NewViolations(GanttPreview preview) =>
+        Changed(preview).Sum(x => preview.After.GetTaskViolations(x.Id).Select(ViolationKey).Except(preview.Before.GetTaskViolations(x.Id).Select(ViolationKey)).Count());
+
     internal void AnswerPreview(bool confirmed) => previewing?.Answer.TrySetResult(confirmed);
 
     private bool Previews(CommitPlan plan) =>
@@ -42,17 +47,15 @@ public sealed partial class MusselGanttView
         return own;
     }
 
-    private static int NewViolations(GanttPreview preview)
+    private static IEnumerable<GanttTask> Changed(GanttPreview preview)
     {
-        var known = preview.Before.Violations.Select(ViolationKey).ToHashSet();
-        return preview.After.Violations.Count(x => !known.Contains(ViolationKey(x)));
+        var after = preview.After;
+        var rows = after.DifferingFrom(preview.Before)?.Select(after.RowOf).Where(static x => x >= 0) ?? Enumerable.Range(0, after.Tasks.Length);
+        return rows.Where(x => after.SizeAt(x) == 1).Select(x => after.Tasks[x]);
     }
 
     private static (string TaskId, GanttTaskEnd End, GanttDependencyKey? Dependency, bool Constraint) ViolationKey(GanttViolation violation) =>
         (violation.TaskId, violation.End, violation.Dependency?.Key, violation.Constraint is not null);
-
-    private static int MovedTasks(GanttPreview preview) =>
-        preview.After.Tasks.Count(x => !preview.After.HasChildren(x.Id) && (Moved(preview, x) is not null));
 
     private static GanttTask? Moved(GanttPreview preview, GanttTask task) =>
         (preview.Before.Find(task.Id) is { } origin) && ((origin.Start != task.Start) || (origin.Finish != task.Finish)) ? origin : null;

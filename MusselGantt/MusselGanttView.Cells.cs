@@ -217,7 +217,7 @@ public sealed partial class MusselGanttView
         return WritableText(snapshot, task, column.Kind) ?? column.Kind switch
         {
             GanttColumnKind.Number => TextFormats.Number(snapshot, task.Id, Numbering),
-            GanttColumnKind.Slack => CriticalPathOf().Path.GetSlack(task.Id) is { } days ? DurationText(days) : string.Empty,
+            GanttColumnKind.Slack => Critical.StateOf(snapshot.Index.Rows.SlotAt(target.Row)).Slack is { } days ? DurationText(days) : string.Empty,
             GanttColumnKind.BaselineStart => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDateTime(baseline.Start, baseline.Kind == GanttTaskKind.Milestone) : string.Empty,
             GanttColumnKind.BaselineFinish => ComparisonOf()?.GetBaseline(task.Id) is { } baseline ? EditDateTime(baseline.Finish, true) : string.Empty,
             GanttColumnKind.StartVariance => ComparisonOf()?.GetVariance(task.Id) is { } variance ? TextFormats.Variance(variance.Start, language) : string.Empty,

@@ -198,7 +198,7 @@ public sealed partial class MusselGanttView
             return null;
         }
 
-        var patterns = tasks.ConvertAll(task => current.PredecessorsOf(task.Id)
+        var patterns = tasks.ConvertAll(task => current.GetPredecessors(task.Id)
             .Where(x => rows.ContainsKey(x.PredecessorId))
             .Select(x => (Offset: rows[x.PredecessorId] - rows[task.Id], Dependency: x))
             .ToList());

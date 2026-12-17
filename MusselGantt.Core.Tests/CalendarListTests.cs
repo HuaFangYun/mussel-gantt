@@ -418,9 +418,9 @@ public sealed class CalendarListTests
         };
         var gantt = new Gantt();
         gantt.SetCalendars([GanttCalendar.Default, SevenDays], GanttCalendar.Default.Id);
-        gantt.Bind(board)
+        gantt.Bind(board, static b => b
             .Tasks(static x => x.Cards, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End).Calendar(static x => x.Calendar).IgnoreResourceCalendars(static x => x.Ignore))
-            .Resources(static x => x.Members, static r => r.Id(static x => x.Id).Calendar(static x => x.Calendar));
+            .Resources(static x => x.Members, static r => r.Id(static x => x.Id).Calendar(static x => x.Calendar)));
 
         Assert.Equal(("seven", true, 4), (gantt.Find("1")!.CalendarId, gantt.Find("1")!.IgnoreResourceCalendars, gantt.Snapshot.GetDuration("1")));
         Assert.Equal("seven", gantt.Snapshot.FindResource("10")!.CalendarId);
@@ -436,7 +436,7 @@ public sealed class CalendarListTests
         var board = new Board { Cards = [new Card { Id = 1, Begin = S(Nov(2)), End = F(Nov(2)), Shift = 1 }] };
         var gantt = new Gantt();
         gantt.SetCalendars([GanttCalendar.Default, SevenDays with { Id = "1" }, SevenDays with { Id = "2" }], GanttCalendar.Default.Id);
-        gantt.Bind(board).Tasks(static x => x.Cards, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End).Calendar(static x => x.Shift));
+        gantt.Bind(board, static b => b.Tasks(static x => x.Cards, static t => t.Id(static x => x.Id).Start(static x => x.Begin).Finish(static x => x.End).Calendar(static x => x.Shift)));
 
         Assert.Equal("1", gantt.Find("1")!.CalendarId);
         Assert.Throws<GanttException>(() => gantt.Replace(gantt.Find("1")! with { CalendarId = GanttCalendar.Default.Id }));

@@ -43,7 +43,7 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `ProgressDate` | `GanttProgressDate` | `StatusDate` | The time progress is judged at: `StatusDate`, or `Today`, which judges at the end of the working time of the day before today. Without the time, neither delays nor the line show |
 | `Markers` | `IReadOnlyList<GanttMarker>?` | `null` | Date markers, and periods when `Finish` is set: `Start`, `Finish`, `Text` (the label in the header and its tooltip) and `Color` (a CSS color; `null` uses the CSS variables) |
 | `TimeRange` | `GanttTimeRange?` | `null` | `Start` and `End` of the timeline; `null` runs from a year before the first task to a year after the last |
-| `ScrollPosition` | `GanttScrollPosition?` | `null` | `Date`, the time at the left of the timeline, and `Top` in pixels, applied when it changes |
+| `ScrollPosition` | `GanttScrollPosition?` | `null` | `Date`, the time at the left of the timeline, and `Top` in pixels, applied when it changes or differs from the position `ScrollPositionChanged` reported |
 | `ShowOffscreenIndicators` | `bool` | `true` | A triangle at the edge of the timeline on the rows whose bar is out of view. A click scrolls to the bar |
 | `SingleDayBars` | `bool` | `false` | Draws one-day tasks as bars instead of dots |
 | `BarLabels` | `GanttBarLabels` | `Progress \| Resources` | The text beside bars: the flags `Progress`, `Resources` and `Name`, or `None` |
@@ -64,6 +64,8 @@ The view component. `Gantt` is required, and other attributes such as `class` an
 | `TimeProvider` | `TimeProvider?` | `null` | Today; `null` uses `TimeProvider.System` |
 
 ### Events
+
+When an app passes a parameter with its `...Changed` event (the `@bind` form) and answers the event with another value, the view shows the value of the app, even when it equals the parameter before.
 
 | Name | Arguments | Description |
 |---|---|---|
@@ -152,6 +154,7 @@ Wraps HTML of the app, such as a row of a list, so that it can be dragged to the
 The task starts at the unit under the pointer (the day, or the unit of the lower tier in the hour precision), or at the next start of working time, and `Duration` counts working time by the calendar of the task. While Alt is held, the start stays and `Duration` counts calendar days, or elapsed time in the hour precision. In the task view, the task goes after the row above the line between rows, as dragged rows do. In the resource view, it gets the resource of the row at 100% and goes to the end of the top level. The view adds it as it adds a task drawn on the empty row, with the operation `Drop`, and selects its name cell.  
 Over a view that takes it, a shadow of the task and the label of its dates show where it goes. Elsewhere, a ghost of one row with `Name` follows the pointer; it has the class `mussel-gantt-drag-ghost` and is added to `body`. When nothing takes the drop, or the drag is cancelled, the ghost returns to the source in 200 ms, or disappears at once with reduced motion or when the source is not shown.  
 On touch, the root gets `data-armed` from the long press until the drag ends, for the look of the app.  
+While a pen is over it, the root gets `data-pen` and does not pan, so the pen drags it as a mouse does.  
 
 ## ⌨️ Commands
 
@@ -217,7 +220,7 @@ The model. It works without a view. Writing is not thread-safe.
 | `Add(resource, beforeId)`, `Replace(resource)`, `DeleteResources(resourceIds)` | Resources; deleting a resource removes its assignments, and its children go to its nearest remaining ancestor |
 | `SetCalendar(calendar)`, `SetCalendars(calendars, projectCalendarId)`, `SetStatusDate(statusDate)` | `SetCalendar` replaces the calendar with the same ID, or adds it, and makes it the project calendar. `SetCalendars` replaces the whole list; the tasks and resources of a removed calendar go back to the project calendar. A list that breaks the rules throws `GanttException`. The status date is a time |
 | `RenameTask(id, newId)`, `RenameResource(id, newId)` | Change an ID, with the parents of the children, the ends of dependencies, the assignments and the IDs in the undo history. Not recorded in the history. Throws `GanttException` for an unknown ID, an empty ID or an ID in use, and `InvalidOperationException` inside `BeginUpdate` |
-| `Bind(source)` | Binds an object of the app and returns a `GanttBinding<T>` (Binding). Throws `InvalidOperationException` when already bound or inside `BeginUpdate` |
+| `Bind(source, lists)` | Binds the lists of an object of the app and returns a `GanttBinding<T>` (Binding). Throws `InvalidOperationException` when already bound or inside `BeginUpdate` |
 | `Reschedule()` | Pushes every task that can move |
 | `BeginUpdate()` | An `IDisposable` scope; the changes inside become one change when the outermost scope ends |
 | `Changed` | `GanttChangedEventArgs` after each change |
@@ -248,7 +251,7 @@ A write that breaks the model (a duplicate ID, a missing parent or end, a cycle,
 
 ## 🔌 Binding
 
-`Gantt.Bind(source)` returns `GanttBinding<T>`: `Source`, `Refresh()`, which takes in the changes of objects without notifications, and `Dispose()`, which ends the binding. Its methods bind the lists of `source`, each with a function that binds the properties of the items with expressions (`x => x.Prop`), and return the binding to chain them.
+`Gantt.Bind(source, lists)` returns `GanttBinding<T>`: `Source`, `Refresh()`, which takes in the changes of objects without notifications, and `Dispose()`, which ends the binding. `lists` is a function that binds the lists of `source` with the methods of `GanttBindingLists<T>`, each with a function that binds the properties of the items with expressions (`x => x.Prop`). The methods return the same object to chain them, and all the lists are read once when the function ends.
 
 | Method | Item binding | Properties |
 |---|---|---|
@@ -257,7 +260,7 @@ A write that breaks the model (a duplicate ID, a missing parent or end, a cycle,
 | `Resources(x => x.List, r => …)` | `GanttResourceBinding<TItem>` | `Id`, `Name`, `Color`, `Calendar`, `MaxUnits` and `Parent`. `Id` is required |
 | `Assignments(x => x.List, a => …)` | `GanttAssignmentBinding<TItem>` | `Task` and `Resource`, both required, and `Units`. Without `Units`, an assignment keeps the units of the task (100 for a new one) |
 
-- A missing required property throws `InvalidOperationException`. The lists are `IList<TItem>`. Each item binding has `Create` (`Func<TItem>?`), which makes new items; `null` uses the constructor without parameters
+- A missing required property and a list bound twice throw `InvalidOperationException`. The lists are `IList<TItem>`. Each item binding has `Create` (`Func<TItem>?`), which makes new items; `null` uses the constructor without parameters
 - IDs and their references are `string`, `int`, `long` or `Guid` (`Parent` and `Calendar` are nullable). Dates are `DateOnly` or `DateTime` (`Deadline` is nullable). A `DateOnly` is read with the start or the end of the working time of its day (the date of the current time keeps the time), and written back as the date
 - `Constraint(type, date)` binds a `GanttConstraintType?` and a nullable date. An item with only one of them has no constraint, and is not written back until the constraint changes
 - `T` and `TItem` carry `DynamicallyAccessedMembers` for trimming and Native AOT

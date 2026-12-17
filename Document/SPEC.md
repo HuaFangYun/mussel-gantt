@@ -47,7 +47,7 @@ The names of the public API, with the lists of parameters, types and theme varia
 | Fill handle | The small square at the bottom right of the selected cells. Dragging it up or down fills the cells it passes |
 | Drag source (`MusselGanttDragSource`) | HTML of the app, such as a row of a list, that can be dragged to the timeline to add a task |
 | Binding | Connecting the model to lists of the app's own objects. Changes are written to the objects, and changes of the objects are taken in |
-| Snapshot | The state of the model at one time. The model never changes in place: each change makes a new snapshot, and undo goes back to an earlier one |
+| Snapshot | The state of the model at one time. The model never changes in place: each change makes a new snapshot, and undo makes one with the earlier values |
 
 | Interaction state | Meaning | Entered by |
 |---|---|---|
@@ -162,7 +162,7 @@ A Gantt (`Gantt`) holds the tasks, dependencies, resources, the calendars with t
 - The data of a task (`Data`) is a C# record of the app. The Gantt takes one `JsonTypeInfo<T>` of the data type (source generated)
 - Only the type passed, or `JsonElement`, can be written as data, or no data. Anything else throws on writing
 - In a Gantt without a data type, data is kept as `JsonElement` and saved as it is
-- Data is treated as immutable, lists inside the records included. Changing it after writing also changes the snapshots kept for undo
+- Data is treated as immutable, lists inside the records included. Changing it after writing also changes what the undo history holds
 - Dependencies, resources and calendars have no data
 
 ### Snapshots and changes
@@ -313,7 +313,7 @@ A is the finish of the predecessor for FS and FF, and its start for SS and SF. A
 ### Group roll-up
 
 - The start is the earliest start of the descendants, and the finish the latest finish. Manual tasks and milestones count too
-- Progress is the sum of "duration × progress" over the descendant tasks without children, divided by the sum of their durations and rounded down to an integer. When the durations add up to 0 (only milestones, for example), it is 100 only when all are 100, and otherwise 0
+- Progress is the sum of "working time × progress" over the descendant tasks without children, divided by the sum of their working times and rounded down to an integer. The working times are counted in minutes by the calendar of each task, not in working days. When they add up to 0 (only milestones, for example), it is 100 only when all are 100, and otherwise 0. Changed in 2.3.0 (the weights were working days)
 - The progress of the whole schedule uses the same formula over all the tasks without children
 - A write that moves a group by n working days (or a working time) moves each of its descendant tasks by n working days (or that working time) by its own calendar, with its duration kept (manual tasks and tasks with progress too). Pushing runs after that
 
@@ -384,7 +384,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 - Commands expand all, collapse all, and expand down to a given level (Selection, commands and keys)
 - The tree follows from the row order and the levels. Indent and outdent change only the level, never the row order. The descendants move along
   - Indent: makes the task the last child of the sibling just above it. Not possible without a sibling above
-  - Outdent: puts the task on the level of its parent. The siblings that were below it become its children. Not possible at the top level
+  - Outdent: puts the task on the level of its parent. The siblings that were below it become its children. Not possible at the top level, nor for a milestone with siblings below it
   - Neither is possible when the two ends of a dependency would become a parent and its child, or when the successor of an FF or SF dependency would become a group (the command is disabled). When it would make a cycle, the reason shows and nothing changes
 - Moving up or down swaps the task with the previous or next sibling (with the descendants). Dragging rows moves them too (Dragging rows)
 
@@ -438,6 +438,7 @@ The table of tasks on the left. It is drawn in HTML, and only the visible rows a
 
 - The view holds the expanded and collapsed groups, the filter, the widths and visibility of the columns, the width of the table, the layout, the view mode and the collapsed resources (the zoom and the scroll position of the timeline are in Timeline)
 - Each can be passed as a parameter, and an event reports when the user changes it. The app can save them per user and restore them
+- When the app passes both the parameter and its event and answers with a value other than the one reported, the view shows the value of the app, even when it equals the parameter before. The zoom, the scroll position, and turning the task path, the critical path, the baseline and the change preview on or off work the same. Changed in 2.3.0
 - Undo does not record them (Undo)
 
 Sorting and grouping are added later, when needed.
@@ -928,6 +929,7 @@ Wrapping HTML of the app, such as a row of a list of work not yet planned, in `M
 
 - A drag source holds a value (a string, such as the ID of the item in the app), a name, a color, and a duration with its unit. It takes no view: the view under the pointer takes the drag, again each time the pointer enters it, so one drag source places into any view
 - With the mouse and the pen, the drag starts after moving 4 px. On touch, it starts by moving after a long press (400 ms), and moving before that scrolls the page. Esc, a second finger, a lost focus of the window and a move without the button cancel it
+- While a pen is over a drag source, the source gets `data-pen` and does not pan (`touch-action: none`), so a pen drags it as a mouse does. Added in 2.3.0
 - Outside a view that takes it, a ghost of one row with the name follows the pointer in the color of the source (none without a name). When the drop is not taken or the drag is canceled, the ghost returns to the source in 200 ms, and disappears at once with reduced motion or when the source is not shown
 
 ### Where the task goes
@@ -1208,7 +1210,7 @@ Concurrent editing is not a goal for now (added later, when needed). The app bui
 
 ## ⏪ Undo
 
-The Gantt (`Gantt`) holds one undo history, which every view of the Gantt goes through. A step is the snapshots before and after a change. The form is the same as in MusselDiagram.
+The Gantt (`Gantt`) holds one undo history, which every view of the Gantt goes through. A step does not hold snapshots. It holds the values before and after of the tasks, dependencies and resources it changed (only after for added ones, only before for deleted ones), the siblings that tell where a row was, and the calendars and the status date before and after. Changed in 2.3.0 (a step was the snapshots before and after).
 
 ### What is recorded
 
@@ -1234,14 +1236,15 @@ The Gantt (`Gantt`) holds one undo history, which every view of the Gantt goes t
 
 ### Changes that are not recorded
 
-- A `Skip` change is not undone. It is applied to the snapshots of every step in the history too, and steps that no longer change anything are removed (as in MusselDiagram)
-- An added task is added to the snapshots that have its parent. A deleted task is removed from every snapshot, with its descendants and the dependencies attached to them. A changed task or dependency is changed, in what changed only, in the snapshots that have it
-- When a dependency no longer fits in a snapshot the change was applied to, pushing does not run again in that snapshot. When undo or redo brings that snapshot back, it shows as a violation
-- Renaming the ID of a task or a resource (`RenameTask`, `RenameResource`) is not recorded. The ID is renamed in the snapshots of every step too, so undo and redo go on with the new ID. `Gantt.Changed` reports the pairs of old and new IDs (`RenamedTasks`, `RenamedResources`)
+- A `Skip` change is not undone. The steps in the history stay as they are, and undo and redo leave what a `Skip` change wrote. When the top step to undo or redo would no longer change anything, it is removed
+- Undo sets back, field by field, only what still has the value after the step. Redo sets only what still has the value before the step. Tasks, dependencies and resources that a `Skip` change deleted do not come back
+- Undo deletes the tasks the step added, with their descendants and dependencies. It brings back the tasks the step deleted, with theirs, when their parent still exists: before the first sibling that came after them and still exists, or at the end of the children of the parent
+- When a dependency no longer fits after undo or redo, pushing does not run again. It shows as a violation
+- Renaming the ID of a task or a resource (`RenameTask`, `RenameResource`) is not recorded. The ID is renamed in every step of the history too, so undo and redo go on with the new ID. `Gantt.Changed` reports the pairs of old and new IDs (`RenamedTasks`, `RenamedResources`)
 
 ### Undo and redo
 
-- Undo replaces the snapshot with the one before the step, redo with the one after. Both get a new snapshot number, and `Gantt.Changed` reports them with the origin `Undo` or `Redo`
+- Undo sets what the step changed to the values before it, redo to the values after it (what `Skip` changed stays, see above). Both get a new snapshot number, and `Gantt.Changed` reports them with the origin `Undo` or `Redo`
 - They pass neither the rules nor the before and after events, and compute no pushes (Commit and validation)
 - When a command of a view runs them, that view selects the tasks the step changed that still exist (not the pushed successors)
 - The app can call `Undo` and `Redo` too. `CanUndo` and `CanRedo` tell whether they can run (for enabling commands)
@@ -1256,20 +1259,20 @@ An app that keeps its schedule in its own classes (for a database, for example) 
 
 ### Binding
 
-- `Gantt.Bind(source)` binds an object of the app. `Tasks`, `Dependencies`, `Resources` and `Assignments` bind its lists (each one is optional), with an expression for each property of the items (`x => x.Title`). The expressions are properties only
+- `Gantt.Bind(source, lists)` binds an object of the app. In the function `lists`, `Tasks`, `Dependencies`, `Resources` and `Assignments` bind its lists (each one is optional), with an expression for each property of the items (`x => x.Title`). The expressions are properties only. Changed in 2.3.0 (the lists were bound and read one by one after `Bind(source)`)
 - Tasks bind the ID, name, kind, start, finish, deadline, progress, mode, constraint, parent, order, notes, color, calendar and ignore resource calendars. Dependencies bind the predecessor, successor, type, lag and lag unit. Resources bind the ID, name, color, calendar, maximum units and parent. Assignments are a list of pairs of a task and a resource with units, and the order of the resources of a task is the order of the list
 - IDs are strings, `int`, `long` or `Guid`, and the ID of a task is the text of the value. The parents and calendars are the nullable type of the same kind (`null` is the top level, or no calendar). A calendar ID the property cannot hold is refused, as a parent is. Dates are `DateOnly` or `DateTime`: a `DateOnly` is read with the start or the end of the working time of its day (Tasks in Model), and written back as the date of the time. The date of the current time keeps the time. The lag is `int` or `double`. For other types, the app adds a property that converts them
 - Without bound units, an assignment keeps the units of the task (100 for a new one). In the list of resources, a child may come before its parent
 - The constraint binds two properties, the type (`GanttConstraintType?`) and the date, with `Constraint(type, date)`. An item with only one of them is read as no constraint, and is not written back while the constraint of the model stays as read from it (so a value half entered is kept). A changed constraint writes both, and a removed one empties both. Added in 1.5.0
 - The calendars and the status date are not bound, since the view does not edit them. The app sets them with `SetCalendar`, `SetCalendars` and `SetStatusDate`
-- Binding a list reads all of it: the contents are replaced, the history is cleared, and the Gantt counts as saved (`Gantt.Changed` with `Load`). Group roll-ups and pushes computed on reading are written back to the items
+- Binding reads all the lists once, when the function ends: the contents are replaced, the history is cleared, and the Gantt counts as saved (`Gantt.Changed` with `Load`). Dates are computed after every list is read, so the calendars of the assigned resources count from the start. Group roll-ups and pushes computed on reading are written back to the items. A list cannot be added later
 - A Gantt has one binding at a time, and cannot be bound inside `BeginUpdate`. `Dispose` ends the binding. While bound, loading JSON throws, since the text IDs of JSON cannot go into integer IDs
 - It works with Native AOT: the type parameters carry `DynamicallyAccessedMembers`, and the properties are read and written through delegates
 
 ### Hierarchy and order
 
 - Tasks are a flat list with the ID of the parent. With the order property bound, siblings are sorted by it, from 0 within each parent (as `parentIndex` of Bryntum). Moving a task rewrites only the numbers of the siblings of its old and new parent, and does not move the items in the list. Numbers that overlap or skip are read in their order (equal numbers in the order of the list) and kept until that parent changes next
-- Without the order property, siblings are in the order of the list, and moving rows, indenting, outdenting and new tasks move the items in the list too. A move inside the list (`ObservableCollection.Move`) is then taken in as a move among siblings. Moves inside the list of resources are not taken in
+- Without the order property, siblings are in the order of the list, and moving rows, indenting, outdenting and new tasks move the items in the list too. The items of the descendants that follow the item move along with it. In a list that is not grouped by parent, only the item itself moves. A move inside the list (`ObservableCollection.Move`) is then taken in as a move of that task among its siblings. Moves inside the list of resources are not taken in
 
 ### New items and IDs
 
@@ -1285,12 +1288,14 @@ An app that keeps its schedule in its own classes (for a database, for example) 
 
 ### Taking in changes of the app
 
-- Changes of the objects come in through `INotifyPropertyChanged` and `INotifyCollectionChanged`, and through `Refresh()` for plain objects. They count as writes of the app: pushes are computed and written back to the other items, and they are not recorded in the undo history (`Skip`, like updates from a server)
+- Changes of the objects come in through `INotifyPropertyChanged` and `INotifyCollectionChanged`, and through `Refresh()` for plain objects. A notification reads only the items it names, and `Refresh()` reads all of them. They count as writes of the app: pushes are computed and written back to the other items, and they are not recorded in the undo history (`Skip`, like updates from a server)
 - Values that depend on each other, such as the start and the finish, are changed inside `BeginUpdate`, and are taken in together when the outermost scope ends. Values that break the rules throw, as with the methods
+- Inside `BeginUpdate`, the methods called in the scope do not write to the items the app changed. When the outermost scope ends, those items are read as they are, so their values win over those writes. Changed in 2.3.0 for assignments (the writes overwrote them)
 - Values the rules move (a start held at its constraint date, for example) are written back to the item. When the Gantt stays as it was, they are written back without `Gantt.Changed`
 - Replacing or resetting a list reads everything again and clears the history
 - Replacing an item in a list with another item with the same ID (at its index, or before one `Refresh()`) reads the other item again as the same task or resource, which keeps its child tasks, dependencies and assignments
-- Removing the item of a parent removes the child tasks and their items too, and the assignments of the tasks removed in the same intake. Values the app changes inside `Changed` are taken in right after. ID changes are applied before the other changes
+- An item that is in a list twice is refused until one of them leaves, and the changes of the other items are still taken in. Changed in 2.3.0 (the other changes of that list were refused)
+- Removing the item of a parent removes the child tasks and their items too. A child that gets another parent in the same intake stays. The assignments of the tasks and resources removed in the same intake go with them. Values the app changes inside `Changed` are taken in right after. ID changes are applied before the other changes
 - To go back to what was saved, the app reads its data again and calls `Refresh()`
 
 ## 💾 Saving and export
@@ -1374,7 +1379,7 @@ When the text is not JSON, the `format` differs, or the version is missing, less
 - The width of a day is the current zoom. The header, the shading of non-working days, the today and status date lines, markers and periods, the dependency lines, the stripes and the delay marks of late tasks, the progress line, the baseline while it is shown, and deadlines are included. The grid lines, the today line and the column lines of the table follow the parameters of the view. Selection frames, handles, preview lines, tooltips and off-screen indicators are left out
 - The background is the background color by default, and can be transparent. Colors follow the current light or dark mode
 - The colors, strokes and text formats that CSS variables and classes decide are written to the attributes as computed values, so the SVG looks the same without CSS and in apps such as Word. Colors are written in hex with their alpha as the opacity, text is placed on the alphabetic baseline, the stripes of late tasks and the dashed slack lines are drawn as lines clipped to their shapes, and circles are split into progress and delay with rectangular clips
-- Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs
+- Fonts are written by name only by default. When chosen, the fonts used among those the page loaded with `@font-face` are embedded as data URLs. The language of the page (the nearest `lang` around the view) is written as `xml:lang` of the root, because the browser picks generic fonts such as `sans-serif` by the language
 
 ### PNG and JPEG export
 
@@ -1397,17 +1402,17 @@ Reading and writing the MS Project format (MSPDI), PDF and printing are added la
 
 ### Fewer renders and less data
 
-- Only the rows and bars of changed tasks, and their dependency lines, are drawn again. CSS draws the looks of selection, hover and handles, without drawing again
+- Only the rows and bars of changed tasks, and their dependency lines, are drawn again. After a write, the contents of the rows, bars and lines that depend on nothing changed are kept, not made again. CSS draws the looks of selection, hover and handles, without drawing again
 - During a drag, only JS draws, and C# is not called (Dragging bars)
 - From C# to JS, only changed tasks and dependencies are sent, and the calendars only when they change (the project calendar, and the calendars of the rows that differ from it)
 - Loading computes no pushes. Violations are counted when they are queried (Scheduling)
-- Rendering finds the violations of the visible rows only, and remembers them per snapshot. All the violations are counted when `Violations` is read
+- Rendering finds the violations of the visible rows only, and the next snapshot takes over those of the tasks that a write does not affect. All the violations are counted when `Violations` is read
 
 ### Targets
 
 - Speed is judged by whether the p95 of the drawing time of a frame is 16 ms or less (the rule of the Mussel family)
 - With 1,000 tasks and 2,000 dependencies, dragging, scrolling and zooming meet this target. 10,000 tasks can be loaded, scrolled and edited
-- The computation of one commit (pushes and roll-ups) follows only the changed chains
+- The work of one commit depends on what it changes, not on the number of tasks. Pushes and roll-ups follow only the changed chains, and the tree, the order of the rows and lines, the violations and the colors are taken over from the snapshot before. While the critical path or the slack is shown, the slack follows only the changed chains too, and is counted again for every task when the finish of the project moves. Only the lists `Tasks`, `Dependencies` and `Resources` are copied as a whole
 - Publishing with AOT is recommended when WebAssembly is used with large schedules (10,000 tasks) or large screens
 
 The p95 of the frame time, measured on the large schedule of the Example at 1280×800:
@@ -1421,7 +1426,17 @@ The p95 of the frame time, measured on the large schedule of the Example at 1280
 
 The resource view and the hour precision (720 px a day) take the same time as the task view, measured side by side with 1,000 tasks.
 
-With WebAssembly published without AOT, the frame that releases a dragged bar, which includes the commit, takes 72 to 103 ms with 1,000 tasks and about 250 ms with 10,000 tasks. With Server, the frames of the browser do not wait for the commit.
+The longest work of the browser's main thread in the frame of a write, median / p95, with 10,000 tasks:
+
+| | Server | WebAssembly (published) | WebAssembly (published with AOT) |
+|---|---|---|---|
+| Releasing a dragged bar | 4 / 5 ms | 20 / 25 ms | 9 / 13 ms |
+| Undoing it | 3 / 3 ms | 19 / 24 ms | 7 / 9 ms |
+| Committing a cell | 3 / 3 ms | 12 / 17 ms | 6 / 8 ms |
+| Adding a row | 7 / 11 ms | 29 / 37 ms | 13 / 17 ms |
+| Indenting a task | 7 / 11 ms | 22 / 49 ms | 12 / 21 ms |
+
+With Server, the frames of the browser do not wait for the write. WebAssembly takes the same time with 1,000 and 20,000 tasks. A write that pushes many tasks takes time in proportion to them: without AOT, moving a task near the start, which pushes almost all the others, takes about 70 ms with 1,000 tasks and 380 ms with 10,000 tasks. The times are the same while the critical path is shown, unless the finish of the project moves (about 110 ms with 1,000 tasks and 750 ms with 10,000 tasks).
 
 The app shows any indicator during long operations (while a call is awaited, for example).
 

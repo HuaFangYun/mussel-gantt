@@ -64,6 +64,33 @@ public sealed class CommandTests : BunitContext
     }
 
     [Fact]
+    public async Task OutdentTakesTheSiblingsBelowOrMovesNothing()
+    {
+        var gantt = Create(
+            [
+                Task("g", Nov(2), Nov(2)),
+                Milestone("m", Nov(2), "g"),
+                Task("a", Nov(2), Nov(2), "g"),
+                Task("b", Nov(4), Nov(4), "g"),
+                Task("x", Nov(3), Nov(3))
+            ],
+            [Link("a", "x"), Link("x", "b")]);
+        var view = RenderView(gantt);
+
+        await Select(view, "m");
+        Assert.False(view.Instance.Commands[GanttCommands.Outdent].IsEnabled);
+        await Select(view, "a");
+        await Execute(view, GanttCommands.Outdent);
+        Assert.Equal(["m", "a", "b"], gantt.Snapshot.GetChildren("g").Select(static x => x.Id));
+        Assert.False(gantt.CanUndo);
+
+        gantt.Disconnect("x", "b");
+        await Execute(view, GanttCommands.Outdent);
+        Assert.Equal(["g", "a", "x"], gantt.Snapshot.TopLevel.Select(static x => x.Id));
+        Assert.Equal(["b"], gantt.Snapshot.GetChildren("a").Select(static x => x.Id));
+    }
+
+    [Fact]
     public async Task LinkJoinsTheTasksInTableOrderAndUnlinkClearsOneTask()
     {
         var gantt = Sample();

@@ -45,7 +45,7 @@ public sealed partial class MusselGanttView
         builder.AddAttribute(2, "width", Svg.Number(Axis.Width));
         builder.AddAttribute(3, "height", Svg.Number(BodyHeight));
         AddDefs(builder, Arrows);
-        AddChart(builder, new ChartFrame(FirstDay, LastDay, RenderFirst, layout.Count == 0 ? -1 : RenderLast, BodyHeight, Arrows, HatchPrefix, CurrentTaskPath(), ShownCriticalPath()));
+        AddChart(builder, new ChartFrame(FirstDay, LastDay, RenderFirst, layout.Count == 0 ? -1 : RenderLast, BodyHeight, Arrows, HatchPrefix, CurrentTaskPath()));
         builder.CloseElement();
     };
 
@@ -78,13 +78,9 @@ public sealed partial class MusselGanttView
         }
     };
 
-    private LinkData?[] links = [];
-
-    private object? linksKey;
+    private readonly KeptContents<GanttLink, LineInputs, LinkData> links = new();
 
     private (GanttSnapshot Snapshot, string Id, TaskPathView View)? taskPath;
-
-    private (GanttSnapshot Snapshot, int Limit, bool Multiple, CriticalPathView View)? criticalPath;
 
     private LinkMarkers Arrows => field ??= new LinkMarkers(kind => kind.Length == 0 ? $"mussel-gantt-arrow-{viewId}" : $"mussel-gantt-arrow-{kind}-{viewId}", true, true);
 
@@ -112,19 +108,23 @@ public sealed partial class MusselGanttView
         builder.CloseElement();
     }
 
-    private CriticalPathView CriticalPathOf()
+    private CriticalIndex Critical
     {
-        if ((criticalPath is { } cached) && ReferenceEquals(cached.Snapshot, snapshot) && (cached.Limit == CriticalSlackLimit) && (cached.Multiple == MultipleCriticalPaths))
+        get
         {
-            return cached.View;
-        }
+            var value = new CriticalOptions(CriticalSlackLimit, MultipleCriticalPaths);
+            if (field?.Options != value)
+            {
+                field = new CriticalIndex(value);
+            }
 
-        var view = new CriticalPathView(snapshot.GetCriticalPath(CriticalSlackLimit, MultipleCriticalPaths));
-        criticalPath = (snapshot, CriticalSlackLimit, MultipleCriticalPaths, view);
-        return view;
+            field.MoveTo(snapshot);
+            return field;
+        }
     }
 
-    private CriticalPathView? ShownCriticalPath() => showCriticalPath ? CriticalPathOf() : null;
+    private CriticalState CriticalStateOf(int slot) =>
+        showCriticalPath ? Critical.StateOf(slot) : viewColumns.HasSlack ? Critical.StateOf(slot) with { IsCritical = false } : default;
 
     private TaskPathView? CurrentTaskPath()
     {
@@ -359,7 +359,7 @@ public sealed partial class MusselGanttView
             }
             else if ((row >= 0) && (snapshot.SizeAt(row) > 1))
             {
-                color = colors.TryGetValue(snapshot.Tasks[row].Id, out var resolved) ? ColorValue(resolved) : null;
+                color = ColorValue(colors.At(row));
             }
             else
             {
@@ -479,29 +479,22 @@ public sealed partial class MusselGanttView
 
     private void AddLinks(RenderTreeBuilder builder, ChartFrame frame, double left, double right)
     {
-        var key = (layout, Axis, RowHeight, SingleDayBars, barHeight);
-        if (!Equals(key, linksKey))
+        links.Begin(layout, (Axis, Hourly, RowHeight, SingleDayBars, barHeight, showCriticalPath ? (CriticalSlackLimit, MultipleCriticalPaths) : ((int, bool)?)null));
+        foreach (var link in layout.LinksCrossing(frame.FirstRow))
         {
-            linksKey = key;
-            links = new LinkData?[layout.SpanCount];
-        }
-
-        foreach (var index in layout.SpansCrossing(frame.FirstRow))
-        {
-            if (LinkAt(index, left, right) is { } item)
+            if (LinkIn(link, left, right) is { } item)
             {
-                GanttLinkBlock.Add(builder, item, frame.Arrows, frame.Path, frame.Critical);
+                GanttLinkBlock.Add(builder, item, frame.Arrows, frame.Path);
             }
         }
 
         for (var block = frame.FirstRow / BlockSize; block <= frame.LastRow / BlockSize; block++)
         {
             var first = block * BlockSize;
-            var (start, end) = layout.SpansStartingIn(first, first + BlockSize - 1);
-            var items = new List<LinkItem>(end - start);
-            for (var index = start; index < end; index++)
+            var items = new List<LinkItem>();
+            foreach (var link in layout.LinksStartingIn(first, first + BlockSize - 1))
             {
-                if (LinkAt(index, left, right) is { } item)
+                if (LinkIn(link, left, right) is { } item)
                 {
                     items.Add(item);
                 }
@@ -512,30 +505,35 @@ public sealed partial class MusselGanttView
             builder.AddComponentParameter(2, nameof(GanttLinkBlock.Links), items);
             builder.AddComponentParameter(3, nameof(GanttLinkBlock.Markers), frame.Arrows);
             builder.AddComponentParameter(4, nameof(GanttLinkBlock.Path), frame.Path);
-            builder.AddComponentParameter(5, nameof(GanttLinkBlock.Critical), frame.Critical);
             builder.CloseComponent();
         }
     }
 
-    private LinkItem? LinkAt(int index, double left, double right)
+    private LinkItem? LinkIn(GanttLink link, double left, double right)
     {
-        var dependency = layout.SpanAt(index);
-        var link = links[index] ??= CreateLink(dependency);
-        return (link.High + Geometry.LineOut < left) || (link.Low - Geometry.LineOut > right) ? null : new LinkItem(dependency, link);
+        if (!links.TryGet(link, out var data))
+        {
+            var from = snapshot.RowOf(link.From);
+            var to = snapshot.RowOf(link.To);
+            var inputs = new LineInputs(snapshot.NodeAt(from), snapshot.NodeAt(to), RowTop(layout.AnchorOf(from)), RowTop(layout.AnchorOf(to)), showCriticalPath && Critical.IsCritical(link));
+            if (!links.TryKeep(link, inputs, out data))
+            {
+                data = links.Add(link, inputs, CreateLink(link, from, to, inputs));
+            }
+        }
+
+        return (data.High + Geometry.LineOut < left) || (data.Low - Geometry.LineOut > right) ? null : new LinkItem(link.Dependency, data);
     }
 
-    private LinkData CreateLink(GanttDependency dependency)
+    private LinkData CreateLink(GanttLink link, int from, int to, LineInputs inputs)
     {
+        var dependency = link.Dependency;
         var half = RowHeight / 2.0;
-        var from = snapshot.RowOf(dependency.PredecessorId);
-        var to = snapshot.RowOf(dependency.SuccessorId);
         var exitRight = dependency.Type is GanttDependencyType.FinishToStart or GanttDependencyType.FinishToFinish;
         var enterLeft = dependency.Type is GanttDependencyType.FinishToStart or GanttDependencyType.StartToStart;
         var x1 = EndX(from, exitRight);
         var x2 = EndX(to, !enterLeft);
-        var y1 = RowTop(layout.AnchorOf(from)) + half;
-        var y2 = RowTop(layout.AnchorOf(to)) + half;
-        return new LinkData(Math.Min(x1, x2), Math.Max(x1, x2), Geometry.Route(x1, y1, exitRight, x2, y2, enterLeft, RowHeight), snapshot.IsViolated(dependency.Key));
+        return new LinkData(Math.Min(x1, x2), Math.Max(x1, x2), Geometry.Route(x1, inputs.FromTop + half, exitRight, x2, inputs.ToTop + half, enterLeft, RowHeight), snapshot.IsViolated(link), inputs.Critical);
     }
 
     private double EndX(int row, bool right)
@@ -733,16 +731,21 @@ public sealed partial class MusselGanttView
     private BarRowData BarRow(int row)
     {
         var task = snapshot.Tasks[row];
-        if (barRows.TryGetValue(task.Id, out var cached))
+        if (barRows.TryGet(task.Id, out var data))
         {
-            return cached;
+            return data;
         }
 
+        var violations = snapshot.SizeAt(row) > 1 ? [] : snapshot.GetTaskViolations(task.Id);
+        var inputs = InputsOf(task, row) with { Rows = violations.IsEmpty ? null : snapshot.Index.Rows, Tooltip = TooltipText?.Invoke(task) };
+        return barRows.TryKeep(task.Id, inputs, out data) ? data : barRows.Add(task.Id, inputs, CreateBarRow(task, row, inputs, violations));
+    }
+
+    private BarRowData CreateBarRow(GanttTask task, int row, TaskInputs inputs, ImmutableArray<GanttViolation> violations)
+    {
         var group = snapshot.SizeAt(row) > 1;
         var duration = snapshot.DurationAt(row);
-        var violations = group ? [] : snapshot.GetTaskViolations(task.Id);
         var status = ScheduleOf(progressAsOf is { } asOf ? snapshot.ScheduleAt(row, asOf) : null);
-        var color = colors.TryGetValue(task.Id, out var resolved) ? ColorValue(resolved) : null;
         var resources = TextFormats.Resources(snapshot, task, language);
         var label = BarLabel(task.Progress, resources, task.Name);
         var place = Place;
@@ -770,8 +773,7 @@ public sealed partial class MusselGanttView
             };
         }
 
-        var critical = ShownCriticalPath();
-        var slack = critical?.Path.GetSlack(task.Id);
+        var slack = showCriticalPath ? inputs.Critical.Slack : null;
         var compared = ShownBaseline();
         if (compared?.GetBaseline(task.Id) is { } baseline)
         {
@@ -812,18 +814,18 @@ public sealed partial class MusselGanttView
             Manual = task.Mode == GanttTaskMode.Manual,
             Violated = !violations.IsEmpty,
             Progress = task.Progress,
-            Color = color,
+            Color = ColorValue(inputs.Color),
             Label = label,
-            Tooltip = TooltipText?.Invoke(task) ?? Tooltip(task, row, duration, resources, violations, status, slack, compared),
+            Tooltip = inputs.Tooltip ?? Tooltip(task, row, duration, resources, violations, status, slack, compared),
             StartDay = place.StartValue(task),
             FinishDay = place.FinishValue(task),
             Calendar = group ? null : CalendarKey(snapshot.WorkAt(row)),
-            Permissions = PermissionsOf(task),
-            Critical = critical?.Contains(task.Id) ?? false,
-            SlackEnd = !group && (slack > 0) && (critical?.Path.GetLateFinish(task.Id) is { } late) ? place.End(late) : null,
+            Permissions = inputs.Permissions,
+            Critical = inputs.Critical.IsCritical,
+            SlackEnd = !group && (slack > 0) && (Critical.LateFinishOf(snapshot.Index.Rows.SlotAt(row)) is { } late) ? place.End(late) : null,
             Classes = ClassesOf(task, row)
         };
-        return Remember(task.Id, Tentative(task, Scheduled(data, status)));
+        return Tentative(task, Scheduled(data, status));
     }
 
     private static string? DayTimes(WorkCalendar work, GanttTask task)
@@ -860,17 +862,6 @@ public sealed partial class MusselGanttView
             Point = point,
             LateEnd = end
         };
-    }
-
-    private BarRowData Remember(string id, BarRowData data)
-    {
-        if (previousBarRows.TryGetValue(id, out var last) && last.Equals(data))
-        {
-            data = last;
-        }
-
-        barRows[id] = data;
-        return data;
     }
 
     private string BarLabel(int progress, string resources, string name)
@@ -945,5 +936,5 @@ public sealed partial class MusselGanttView
         return builder.ToString();
     }
 
-    private readonly record struct ChartFrame(int FirstDay, int LastDay, int FirstRow, int LastRow, double Height, LinkMarkers Arrows, string Hatch, TaskPathView? Path, CriticalPathView? Critical);
+    private readonly record struct ChartFrame(int FirstDay, int LastDay, int FirstRow, int LastRow, double Height, LinkMarkers Arrows, string Hatch, TaskPathView? Path);
 }
