@@ -2033,6 +2033,7 @@ class GanttView {
             this.closeMenu();
         });
         this.listen(window, 'resize', () => this.placeSink());
+        this.listen(window, 'scroll', () => this.followScroll(), { capture: true, passive: true });
         this.sink = this.createSink();
         this.notice = html('div', 'mussel-gantt-notice');
         this.notice.setAttribute('role', 'status');
@@ -3231,6 +3232,7 @@ class GanttView {
 
         this.pointerType = e.pointerType || 'mouse';
         if (this.linking) {
+            this.pointer = { x: e.clientX, y: e.clientY, alt: e.altKey };
             this.moveLinking(e);
             return;
         }
@@ -3450,6 +3452,7 @@ class GanttView {
     }
 
     startPress(e, touch, hit, table) {
+        this.pointer = { x: e.clientX, y: e.clientY, alt: e.altKey };
         this.press = {
             pointerId: e.pointerId,
             start: this.point(e),
@@ -3584,6 +3587,7 @@ class GanttView {
 
         if (this.drag) {
             if (done) {
+                this.moveDrag(e);
                 this.endDrag(e);
             } else {
                 this.cancelDrag();
@@ -4748,6 +4752,20 @@ class GanttView {
                 this.edgeFrame = requestAnimationFrame(tick);
             };
             this.edgeFrame = requestAnimationFrame(tick);
+        }
+    }
+
+    followScroll() {
+        const p = this.pointer;
+        if (!p || (!this.drag && !this.linking)) {
+            return;
+        }
+
+        const e = { clientX: p.x, clientY: p.y, altKey: p.alt };
+        if (this.drag) {
+            this.moveDrag(e);
+        } else {
+            this.moveLinking(e);
         }
     }
 

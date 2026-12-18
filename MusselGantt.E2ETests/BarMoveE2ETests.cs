@@ -180,6 +180,63 @@ public sealed class BarMoveE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.Mouse.UpAsync();
     }
 
+    [Theory]
+    [MemberData(nameof(Modes))]
+    public async Task ABarDraggedWhileTheWheelScrollsTheTimelineStaysUnderThePointerAndLandsThere(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        await sample.RevealAsync("fix");
+        var start = await sample.DayAsync("fix", "start");
+        var width = await sample.NumberAsync("day-width");
+        var shape = await sample.ShapeAsync("fix");
+        var version = await sample.VersionAsync();
+        var x = X(shape) + (float)(3 * width);
+
+        await sample.Mouse.MoveAsync(X(shape), Y(shape));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync(x, Y(shape), new() { Steps = 10 });
+        await Expect(Shadow(sample, "fix")).ToHaveCountAsync(1);
+        var before = (await sample.ScrollAsync())[0];
+        await sample.Mouse.WheelAsync((float)(4 * width), 0);
+        await sample.Page.WaitForFunctionAsync("([left, by]) => document.querySelector('.mussel-gantt-scroller').scrollLeft >= left + by - 0.5", new[] { before, 4 * width });
+        await sample.Page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+
+        var ghost = await SamplePage.RectAsync(Shadow(sample, "fix"));
+        Assert.InRange(x, ghost[0], ghost[0] + ghost[2]);
+        await sample.Mouse.UpAsync();
+        await sample.WaitForSettledAsync(version);
+
+        Assert.Equal(NextWorkingDay(start + 7), await sample.DayAsync("fix", "start"));
+    }
+
+    [Fact]
+    public async Task ABarDraggedWhileThePageScrollsLandsUnderThePointer()
+    {
+        var sample = await OpenAsync(string.Empty, "server");
+        await sample.RevealAsync("fix");
+        await sample.Page.EvaluateAsync("() => { const spacer = document.createElement('div'); spacer.style.width = '10000px'; spacer.style.height = '1px'; document.body.appendChild(spacer); }");
+        var start = await sample.DayAsync("fix", "start");
+        var width = await sample.NumberAsync("day-width");
+        var shape = await sample.ShapeAsync("fix");
+        var version = await sample.VersionAsync();
+        var x = X(shape) + (float)(3 * width);
+
+        await sample.Mouse.MoveAsync(X(shape), Y(shape));
+        await sample.Mouse.DownAsync();
+        await sample.Mouse.MoveAsync(x, Y(shape), new() { Steps = 10 });
+        await Expect(Shadow(sample, "fix")).ToHaveCountAsync(1);
+        await sample.Page.EvaluateAsync("by => window.scrollBy(by, 0)", 4 * width);
+        await sample.Page.WaitForFunctionAsync("by => window.scrollX >= by - 0.5", 4 * width);
+        await sample.Page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+
+        var ghost = await SamplePage.RectAsync(Shadow(sample, "fix"));
+        Assert.InRange(x, ghost[0], ghost[0] + ghost[2]);
+        await sample.Mouse.UpAsync();
+        await sample.WaitForSettledAsync(version);
+
+        Assert.Equal(NextWorkingDay(start + 7), await sample.DayAsync("fix", "start"));
+    }
+
     private static async Task<long> SelectAsync(SamplePage sample, string first, string second)
     {
         var a = await sample.ShapeAsync(first).ConfigureAwait(true);

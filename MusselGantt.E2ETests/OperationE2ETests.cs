@@ -172,6 +172,32 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
     [Theory]
     [MemberData(nameof(Modes))]
+    public async Task TheLineWhileLinkingFollowsThePointerWhenTheWheelScrollsTheTimeline(string mode)
+    {
+        var sample = await OpenAsync(string.Empty, mode);
+        var from = await sample.ShapeAsync("survey");
+        var scroller = await SamplePage.RectAsync(sample.Scroller);
+        var scroll = await sample.ScrollAsync();
+        var line = sample.Page.Locator(".mussel-gantt-link-temp");
+
+        await sample.Mouse.ClickAsync((float)(from[0] - 10), (float)(from[1] + (from[3] / 2)));
+        await Expect(sample.Root).ToHaveClassAsync(new Regex("mussel-gantt-linking"));
+        await sample.Mouse.MoveAsync((float)(scroller[0] + scroll[2] - 60), (float)(from[1] + (from[3] / 2)), new() { Steps = 10 });
+        await Expect(line).ToHaveCountAsync(1);
+        var before = LineEnd(await line.GetAttributeAsync("d") ?? string.Empty);
+        await sample.Mouse.WheelAsync(100, 0);
+        await sample.Page.WaitForFunctionAsync("left => document.querySelector('.mussel-gantt-scroller').scrollLeft >= left + 99.5", scroll[0]);
+        await sample.Page.EvaluateAsync("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+
+        var after = LineEnd(await line.GetAttributeAsync("d") ?? string.Empty);
+        Assert.InRange(after[0] - before[0], 99, 101);
+        Assert.InRange(after[1] - before[1], -1, 1);
+        await sample.Keyboard.PressAsync("Escape");
+        await Expect(sample.Root).Not.ToHaveClassAsync(new Regex("mussel-gantt-linking"));
+    }
+
+    [Theory]
+    [MemberData(nameof(Modes))]
     public async Task TargetsThatCannotBeConnectedShowTheirReason(string mode)
     {
         var sample = await OpenAsync(string.Empty, mode);
@@ -461,6 +487,12 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
     private static Task<double> KnobGapAsync(ILocator done) =>
         done.EvaluateAsync<double>("e => { const knob = document.querySelector('.mussel-gantt-progress-knob').getBoundingClientRect(); return knob.x + (knob.width / 2) - e.getBoundingClientRect().right; }");
+
+    private static double[] LineEnd(string path)
+    {
+        var end = path[(path.IndexOf('L', StringComparison.Ordinal) + 1)..].Split(' ');
+        return [Double.Parse(end[0], CultureInfo.InvariantCulture), Double.Parse(end[1], CultureInfo.InvariantCulture)];
+    }
 
     private async Task<SamplePage> OpenAsync(string path, string mode) =>
         opened = await app.OpenAsync(path, ForcedMode ?? mode).ConfigureAwait(true);
