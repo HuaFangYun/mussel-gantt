@@ -86,7 +86,7 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
         var review = await sample.DayAsync("review", "start");
         var shape = await sample.ShapeAsync("review");
         await sample.DragAsync(X(shape), Y(shape), X(shape) + (2 * width), Y(shape));
-        await Expect(sample.Reason).ToHaveTextAsync("このタスクのこの日付は、制約で決まっています");
+        await Expect(sample.Reason).ToHaveTextAsync("このタスクの日付は、制約で決まっています");
         Assert.Equal(review, await sample.DayAsync("review", "start"));
 
         await sample.RevealAsync("prepare");
@@ -123,7 +123,7 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
         await sample.RevealAsync("join");
         var shape = await sample.ShapeAsync("join");
         await sample.DragAsync(X(shape), Y(shape), X(shape) + (2 * width), Y(shape));
-        await Expect(sample.Reason).ToHaveTextAsync("できるだけ早く始めるタスクなので、開始は動かせません");
+        await Expect(sample.Reason).ToHaveTextAsync("タスクモードが「できるだけ早く」のため、開始日を変更できません");
         Assert.Equal(moved, await sample.DayAsync("join", "start"));
 
         await sample.RevealAsync("fix");
@@ -132,7 +132,7 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
         Assert.True(await sample.DayAsync("fix", "start") > fix);
 
         await sample.Cell("fix", "Name").ClickAsync(new() { Button = MouseButton.Right });
-        await sample.MenuItem("「タスク モード」を出す").ClickAsync();
+        await sample.MenuItem("「タスクモード」を出す").ClickAsync();
         await Expect(sample.ColumnHeader("Mode")).ToHaveCountAsync(1);
         await sample.ShowColumnsAsync(true);
         version = await sample.VersionAsync();
@@ -252,7 +252,7 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
         await Expect(Preview(sample)).ToBeVisibleAsync();
         await sample.Keyboard.PressAsync("Enter");
 
-        await Expect(sample.Reason).ToHaveTextAsync("この見本では変えられません");
+        await Expect(sample.Reason).ToHaveTextAsync("このサンプルでは変更できません");
         await Expect(Preview(sample)).ToHaveCountAsync(0);
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
         Assert.Equal(prepare, await sample.DayAsync("prepare", "start"));

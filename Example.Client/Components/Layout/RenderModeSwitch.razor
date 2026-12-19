@@ -3,7 +3,7 @@
 
 @if (Visible)
 {
-    <div class="mode-switch" role="group" aria-label="描画モード">
+    <div class="mode-switch" role="group" aria-label="レンダリングモード">
         <a class="@ClassOf(!IsWebAssembly)" href="@Link("server")" data-enhance-nav="false">Server</a>
         <a class="@ClassOf(IsWebAssembly)" href="@Link("wasm")" data-enhance-nav="false">WebAssembly</a>
     </div>

@@ -9,7 +9,7 @@
             <MudToggleItem Value="GanttColorMode.Task" Text="タスク" />
             <MudToggleItem Value="GanttColorMode.Resource" Text="リソース" />
         </MudToggleGroup>
-        <MudSwitch T="bool" @bind-Value="styled" Label="条件のスタイル" Color="Color.Primary" Size="Size.Small" data-action="state-styles" />
+        <MudSwitch T="bool" @bind-Value="styled" Label="スタイル" Color="Color.Primary" Size="Size.Small" data-action="state-styles" />
         <div class="legend mussel-gantt-colors" data-legend>
             @foreach (var item in legend)
             {

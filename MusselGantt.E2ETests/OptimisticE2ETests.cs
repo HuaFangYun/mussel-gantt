@@ -120,7 +120,7 @@ public sealed class OptimisticE2ETests(AppFixture app) : IClassFixture<AppFixtur
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(1);
         await sample.Page.EvaluateAsync("() => window.held.shift()()");
 
-        await Expect(sample.Reason).ToHaveTextAsync("この見本では変えられません");
+        await Expect(sample.Reason).ToHaveTextAsync("このサンプルでは変更できません");
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
         await Expect(sample.Page.Locator(".mussel-gantt-dragging")).ToHaveCountAsync(0);
         Assert.Equal(version, await sample.VersionAsync());

@@ -210,10 +210,10 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await sample.Mouse.DownAsync();
         await sample.Mouse.MoveAsync((float)(to[0] + 4), (float)(to[1] + (to[3] / 2)), new() { Steps = 10 });
         await Expect(sample.Page.Locator(".mussel-gantt-target-bad")).ToHaveCountAsync(1);
-        await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveTextAsync("依存が循環になります");
+        await Expect(sample.Page.Locator(".mussel-gantt-tag")).ToHaveTextAsync("依存が循環します");
         await sample.Mouse.UpAsync();
 
-        await Expect(sample.Page.Locator(".mussel-gantt-reason")).ToHaveTextAsync("依存が循環になります");
+        await Expect(sample.Page.Locator(".mussel-gantt-reason")).ToHaveTextAsync("依存が循環します");
         Assert.Equal(links, await sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link").CountAsync());
     }
 
@@ -359,7 +359,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
         await sample.DragAsync(shape[0] + (shape[2] / 2), shape[1] + (shape[3] / 2), shape[0] + (shape[2] / 2) + (7 * width), shape[1] + (shape[3] / 2));
 
-        await Expect(sample.Page.Locator(".mussel-gantt-reason")).ToHaveTextAsync("この見本では変えられません");
+        await Expect(sample.Page.Locator(".mussel-gantt-reason")).ToHaveTextAsync("このサンプルでは変更できません");
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
         Assert.Equal(start, await sample.DayAsync("data", "start"));
     }

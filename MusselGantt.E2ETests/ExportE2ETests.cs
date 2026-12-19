@@ -84,7 +84,7 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
         await sample.Page.Locator("[data-action=export] button").ClickAsync();
         await sample.Page.Locator("[data-action=export-png]").ClickAsync();
 
-        await Expect(sample.Page.Locator(".page-message")).ToHaveTextAsync("画像が大きすぎて、ブラウザーで描けません");
+        await Expect(sample.Page.Locator(".page-message")).ToHaveTextAsync("画像が大きすぎるため、ブラウザーで描画できません");
         await Expect(sample.Page.Locator(".mussel-gantt-export")).ToHaveCountAsync(0);
     }
 

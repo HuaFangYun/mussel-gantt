@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Components;
 
 public sealed partial class DropPage
 {
-    private const string RefusedReason = "この見本では置けません";
+    private const string RefusedReason = "このサンプルではドロップできません";
 
     private const string DefaultColor = "#2a78d6";
 
@@ -12,11 +12,11 @@ public sealed partial class DropPage
 
     private readonly List<Work> works =
     [
-        new("hearing", "要件の聞き取り", 2, null),
+        new("hearing", "要件のヒアリング", 2, null),
         new("test", "テストの準備", 3, null),
         new("tuning", "性能の調整", 5, null),
         new("briefing", "社内の説明会", 0, null),
-        new("vendor", "外注の作業", 4, "#eb6834")
+        new("vendor", "外注作業", 4, "#eb6834")
     ];
 
     private GanttViewMode mode = GanttViewMode.Resources;

@@ -7,23 +7,23 @@ public static class JapaneseTexts
         Reasons = new Dictionary<GanttReasonKind, string>
         {
             [GanttReasonKind.Unreadable] = "「{0}」を読めません",
-            [GanttReasonKind.OutOfRange] = "「{0}」は範囲の外です",
+            [GanttReasonKind.OutOfRange] = "「{0}」は範囲外です",
             [GanttReasonKind.MissingTask] = "{0} のタスクがありません",
             [GanttReasonKind.SelfOrFamily] = "{0} は、このタスクか、その親か子のタスクです",
-            [GanttReasonKind.Duplicate] = "{0} が 2 回あります",
-            [GanttReasonKind.Cycle] = "依存が循環になります",
+            [GanttReasonKind.Duplicate] = "{0} が複数あります",
+            [GanttReasonKind.Cycle] = "依存が循環します",
             [GanttReasonKind.GroupSuccessor] = "グループには FS と SS の依存しか付けられません",
             [GanttReasonKind.FinishBeforeStart] = "終了が開始より前です",
-            [GanttReasonKind.Changed] = "予定が変わりました。もう一度行ってください",
+            [GanttReasonKind.Changed] = "スケジュールが変更されました。再実行してください",
             [GanttReasonKind.Canceled] = "変更できませんでした",
-            [GanttReasonKind.NotAllowed] = "このタスクは、この変更ができません",
-            [GanttReasonKind.TooLarge] = "画像が大きすぎて、ブラウザーで描けません",
-            [GanttReasonKind.FixedByConstraint] = "このタスクのこの日付は、制約で決まっています",
-            [GanttReasonKind.FixedByMode] = "できるだけ早く始めるタスクなので、開始は動かせません"
+            [GanttReasonKind.NotAllowed] = "タスクでこの変更ができません",
+            [GanttReasonKind.TooLarge] = "画像が大きすぎるため、ブラウザーで描画できません",
+            [GanttReasonKind.FixedByConstraint] = "このタスクの日付は、制約で決まっています",
+            [GanttReasonKind.FixedByMode] = "タスクモードが「できるだけ早く」のため、開始日を変更できません"
         },
         Issues = new Dictionary<GanttIssueKind, string>
         {
-            [GanttIssueKind.DuplicateId] = "ID「{0}」が重なっています",
+            [GanttIssueKind.DuplicateId] = "ID「{0}」が重複しています",
             [GanttIssueKind.InvalidParent] = "タスク「{0}」の親「{1}」がないか、親が循環しています",
             [GanttIssueKind.MilestoneWithChildren] = "マイルストーン「{0}」に子があるので、タスクにしました",
             [GanttIssueKind.MissingDates] = "タスク「{0}」の日付を読めないので、外しました",
@@ -33,7 +33,7 @@ public static class JapaneseTexts
             [GanttIssueKind.DuplicateDependency] = "「{0}」と「{1}」の間の 2 本目の依存を外しました",
             [GanttIssueKind.GroupSuccessor] = "グループ「{1}」には FS と SS の依存しか付けられないので、「{0}」からの依存を外しました",
             [GanttIssueKind.Cycle] = "「{0}」から「{1}」への依存が循環になるので、外しました",
-            [GanttIssueKind.LagOutOfRange] = "「{0}」から「{1}」への依存のラグが範囲の外でした",
+            [GanttIssueKind.LagOutOfRange] = "「{0}」から「{1}」への依存のラグが範囲外でした",
             [GanttIssueKind.InvalidAssignment] = "タスク「{0}」のリソース「{1}」がないか、2 回割り当てられています",
             [GanttIssueKind.InvalidCalendar] = "暦「{0}」が無いか正しくないので、直すかプロジェクトの暦を使いました",
             [GanttIssueKind.InvalidColor] = "色「{0}」を使えないので、外しました",
@@ -53,7 +53,7 @@ public static class JapaneseTexts
             [GanttColumnKind.Predecessors] = "先行タスク",
             [GanttColumnKind.Resources] = "リソース名",
             [GanttColumnKind.Progress] = "達成率",
-            [GanttColumnKind.Mode] = "タスク モード",
+            [GanttColumnKind.Mode] = "タスクモード",
             [GanttColumnKind.Notes] = "メモ",
             [GanttColumnKind.Slack] = "余裕",
             [GanttColumnKind.BaselineStart] = "ベースライン開始日",
@@ -63,8 +63,8 @@ public static class JapaneseTexts
             [GanttColumnKind.Deadline] = "期限",
             [GanttColumnKind.Constraint] = "制約タイプ",
             [GanttColumnKind.ConstraintDate] = "制約日",
-            [GanttColumnKind.Calendar] = "タスク カレンダー",
-            [GanttColumnKind.IgnoreResourceCalendars] = "リソース カレンダーを無視"
+            [GanttColumnKind.Calendar] = "タスクカレンダー",
+            [GanttColumnKind.IgnoreResourceCalendars] = "リソースカレンダーを無視"
         },
         Violations = new Dictionary<GanttTaskEnd, string>
         {
@@ -133,7 +133,7 @@ public static class JapaneseTexts
             ["ChangePreview"] = "変更の下見",
             ["ReapplyFilter"] = "絞り込みを当て直す",
             ["ClearFilter"] = "絞り込みを外す",
-            ["ResourceView"] = "リソース ビュー"
+            ["ResourceView"] = "リソースビュー"
         },
         Modes = new Dictionary<GanttTaskMode, string>
         {

@@ -119,7 +119,7 @@ public sealed class ReorderE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.Mouse.UpAsync();
 
         await Expect(sample.Page.Locator(".mussel-gantt-reorder-line[data-pending]")).ToHaveCountAsync(1);
-        await Expect(sample.Reason).ToHaveTextAsync("この見本では変えられません");
+        await Expect(sample.Reason).ToHaveTextAsync("このサンプルでは変更できません");
         await Expect(line).ToHaveCountAsync(0);
         Assert.Equal(before, await IdsAsync(sample));
     }

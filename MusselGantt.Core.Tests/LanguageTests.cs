@@ -3,7 +3,7 @@ namespace MusselGantt;
 public sealed class LanguageTests
 {
     [Theory]
-    [InlineData("ja-JP", "依存が循環になります")]
+    [InlineData("ja-JP", "依存が循環します")]
     [InlineData("en-US", "The dependency would make a cycle.")]
     [InlineData("fr-FR", "The dependency would make a cycle.")]
     public void TextsFollowTheUserInterfaceCulture(string culture, string expected)

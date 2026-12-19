@@ -120,7 +120,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Keyboard.TypeAsync("x");
         await sample.Keyboard.PressAsync("Enter");
 
-        await Expect(sample.Reason).ToHaveTextAsync("この見本では変えられません");
+        await Expect(sample.Reason).ToHaveTextAsync("このサンプルでは変更できません");
         await Expect(sample.Cell("api", "Name")).ToHaveTextAsync("API の作成");
         await Expect(sample.Page.Locator(".mussel-gantt-pending-cell")).ToHaveCountAsync(0);
         await Expect(sample.ActiveCell("join", "Name")).ToHaveCountAsync(1);
@@ -209,7 +209,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     {
         var sample = await OpenAsync(string.Empty, mode);
         await sample.Cell("fix", "Name").ClickAsync(new() { Button = MouseButton.Right });
-        await sample.MenuItem("「タスク モード」を出す").ClickAsync();
+        await sample.MenuItem("「タスクモード」を出す").ClickAsync();
         await Expect(sample.ColumnHeader("Mode")).ToHaveCountAsync(1);
         await sample.ShowColumnsAsync(true);
 
@@ -324,7 +324,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(Name(sample, "test")).ToHaveTextAsync("テスト");
         await Expect(Name(sample, "accept")).ToHaveTextAsync("受け入れテスト");
         Assert.False(answer.GetProperty("accepted").GetBoolean());
-        await Expect(sample.Reason).ToHaveTextAsync("予定が変わりました。もう一度行ってください");
+        await Expect(sample.Reason).ToHaveTextAsync("スケジュールが変更されました。再実行してください");
         await Expect(Name(sample, "pages")).ToHaveTextAsync("画面の作成");
         await Expect(Name(sample, "api")).ToHaveTextAsync("API の作成");
     }
@@ -347,7 +347,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.WaitForAnswerAsync("ExecuteCommandAsync");
 
         await Expect(sample.Row("needs")).ToHaveCountAsync(0);
-        await Expect(sample.Reason).ToHaveTextAsync("予定が変わりました。もう一度行ってください");
+        await Expect(sample.Reason).ToHaveTextAsync("スケジュールが変更されました。再実行してください");
         Assert.Equal((1, 1, 1, 1), (await sample.Row("test").CountAsync(), await sample.Row("accept").CountAsync(), await sample.Row("pages").CountAsync(), await sample.Row("api").CountAsync()));
     }
 
@@ -374,7 +374,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
             """);
         await sample.WaitForAnswerAsync("CopyCellsAsync");
 
-        await Expect(sample.Reason).ToHaveTextAsync("予定が変わりました。もう一度行ってください");
+        await Expect(sample.Reason).ToHaveTextAsync("スケジュールが変更されました。再実行してください");
         Assert.Equal(0, await sample.Page.EvaluateAsync<int>("() => window.copied.length"));
         await sample.Page.WaitForFunctionAsync("stamp => Number(document.querySelector('.mussel-gantt').dataset.rowStamp) !== stamp", stamp);
         await sample.CopyAsync();

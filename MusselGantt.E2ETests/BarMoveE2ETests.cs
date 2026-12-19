@@ -92,7 +92,7 @@ public sealed class BarMoveE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.DragAsync(X(shape), Y(shape), X(shape) + (5 * width), Y(shape));
 
         await Expect(sample.Page.Locator(".mussel-gantt-ghost[data-pending]")).ToHaveCountAsync(2);
-        await Expect(sample.Reason).ToHaveTextAsync("この見本では変えられません");
+        await Expect(sample.Reason).ToHaveTextAsync("このサンプルでは変更できません");
         await Expect(sample.Page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
         await Expect(sample.Page.Locator(".mussel-gantt-dragging")).ToHaveCountAsync(0);
         Assert.Equal(fix, await sample.DayAsync("fix", "start"));

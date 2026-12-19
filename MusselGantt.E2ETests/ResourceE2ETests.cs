@@ -266,7 +266,7 @@ public sealed class ResourceE2ETests(AppFixture app) : IClassFixture<AppFixture>
 
         Assert.Equal(start, await sample.DayAsync("batch", "start"));
         Assert.False(answer.GetProperty("accepted").GetBoolean());
-        await Expect(sample.Reason).ToHaveTextAsync("予定が変わりました。もう一度行ってください");
+        await Expect(sample.Reason).ToHaveTextAsync("スケジュールが変更されました。再実行してください");
         await sample.Page.Locator("[data-action=view-mode]").GetByText("リソース", new() { Exact = true }).ClickAsync();
         await Expect(TaskRow(sample, "batch", "aoki")).ToHaveCountAsync(1);
         await Expect(TaskRow(sample, "batch", "sato")).ToHaveCountAsync(0);

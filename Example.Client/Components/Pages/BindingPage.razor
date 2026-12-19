@@ -1,13 +1,13 @@
 @page "/binding"
 
-<PageTitle>アプリとの連携 - MusselGantt</PageTitle>
+<PageTitle>アプリと連携 - MusselGantt</PageTitle>
 
 <div class="gantt-page with-tools">
     <div class="page-tools">
         <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="save" OnClick="Save">保存</MudButton>
-        <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="change" OnClick="ChangeFromOutside">外から変える</MudButton>
-        <MudSwitch T="bool" @bind-Value="monday" Label="月曜に寄せる" Color="Color.Primary" Size="Size.Small" data-action="monday" />
-        <MudSwitch T="bool" @bind-Value="snap" Label="幅を 20 px に寄せる" Color="Color.Primary" Size="Size.Small" data-action="snap" />
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="change" OnClick="ChangeFromOutside">アプリ側で変更</MudButton>
+        <MudSwitch T="bool" @bind-Value="monday" Label="開始日を月曜日に合わせる" Color="Color.Primary" Size="Size.Small" data-action="monday" />
+        <MudSwitch T="bool" @bind-Value="snap" Label="幅を 20 px 単位に合わせる" Color="Color.Primary" Size="Size.Small" data-action="snap" />
     </div>
     <div class="gantt-host">
         <MusselGanttView Gantt="gantt" TaskCorrector="Corrector" Columns="columns" ColumnsChanged="OnColumns" TableWidth="tableWidth" TableWidthChanged="OnTableWidth" />

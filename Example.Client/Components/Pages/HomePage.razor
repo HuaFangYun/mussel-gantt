@@ -4,7 +4,7 @@
 
 <div class="gantt-page with-tools">
     <div class="page-tools">
-        <MudMenu Label="書き出し" Size="Size.Small" Variant="Variant.Outlined" EndIcon="@Icons.Material.Filled.ArrowDropDown" data-action="export">
+        <MudMenu Label="エクスポート" Size="Size.Small" Variant="Variant.Outlined" EndIcon="@Icons.Material.Filled.ArrowDropDown" data-action="export">
             <MudMenuItem Label="SVG" data-action="export-svg" OnClick="ExportSvgAsync" />
             <MudMenuItem Label="PNG" data-action="export-png" OnClick="@(() => ExportImageAsync(GanttImageFormat.Png))" />
             <MudMenuItem Label="JPEG" data-action="export-jpeg" OnClick="@(() => ExportImageAsync(GanttImageFormat.Jpeg))" />

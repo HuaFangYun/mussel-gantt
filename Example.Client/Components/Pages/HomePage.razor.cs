@@ -5,9 +5,9 @@ using Microsoft.JSInterop;
 
 public sealed partial class HomePage
 {
-    private const string RefusedReason = "この見本では変えられません";
+    private const string RefusedReason = "このサンプルでは変更できません";
 
-    private const string FailedText = "書き出せませんでした";
+    private const string FailedText = "エクスポートできませんでした";
 
     private readonly GanttSnapshot baseline;
 
