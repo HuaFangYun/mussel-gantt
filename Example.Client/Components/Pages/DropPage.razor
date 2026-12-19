@@ -13,7 +13,7 @@
         @if (works.Count > 0)
         {
             <div class="drop-list">
-                <span class="drop-heading">未定の作業</span>
+                <span class="drop-heading">日時未定の作業</span>
                 @foreach (var work in works)
                 {
                     <MusselGanttDragSource @key="work.Id" class="drop-item" Value="@work.Id" Name="@work.Name" Color="@work.Color" Duration="work.Duration">

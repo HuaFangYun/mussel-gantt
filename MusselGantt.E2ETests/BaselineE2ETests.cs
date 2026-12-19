@@ -72,7 +72,7 @@ public sealed class BaselineE2ETests(AppFixture app) : IClassFixture<AppFixture>
         var sample = await OpenAsync(string.Empty, mode);
 
         await sample.Cell("fix", "Name").ClickAsync(new() { Button = MouseButton.Right });
-        await sample.MenuItem("「期限」を出す").ClickAsync();
+        await sample.MenuItem("「期限」を表示").ClickAsync();
         await Expect(sample.ColumnHeader("Deadline")).ToHaveCountAsync(1);
         await sample.ShowColumnsAsync(true);
         await Expect(sample.Cell("join", "Deadline")).ToHaveClassAsync(new Regex("mussel-gantt-issue"));

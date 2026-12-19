@@ -36,7 +36,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
         Assert.Equal(NextWorkingDay(start + 5), await sample.DayAsync("api", "start"));
         await Expect(sample.Cell("api", "Duration")).ToHaveTextAsync("6日");
-        await Expect(sample.Page.Locator(".mussel-gantt-notice")).ToHaveTextAsync(new Regex("^[0-9]+ 件のタスクを押し出しました$"));
+        await Expect(sample.Page.Locator(".mussel-gantt-notice")).ToHaveTextAsync(new Regex("^[0-9]+ 件のタスクの日程を変更しました$"));
         Assert.True(await sample.DayAsync("join", "start") > await sample.DayAsync("api", "finish"));
     }
 
@@ -389,10 +389,10 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
         await sample.ColumnHeader("Duration").ClickAsync(new() { Button = MouseButton.Right });
         await Expect(sample.MenuItem("切り取り")).ToHaveCountAsync(0);
-        await sample.MenuItem("列を隠す").ClickAsync();
+        await sample.MenuItem("列を非表示").ClickAsync();
         await Expect(sample.ColumnHeader("Duration")).ToHaveCountAsync(0);
         await sample.Cell("data", "Name").ClickAsync(new() { Button = MouseButton.Right });
-        await sample.MenuItem("「期間」を出す").ClickAsync();
+        await sample.MenuItem("「期間」を表示").ClickAsync();
 
         await Expect(sample.ColumnHeader("Duration")).ToHaveCountAsync(1);
     }
@@ -450,7 +450,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await Expect(sample.Bar("api").Locator("rect.mussel-gantt-critical-mark")).ToHaveCountAsync(0);
 
         await sample.Cell("data", "Name").ClickAsync(new() { Button = MouseButton.Right });
-        await sample.MenuItem("「余裕」を出す").ClickAsync();
+        await sample.MenuItem("「余裕」を表示").ClickAsync();
 
         await Expect(sample.ColumnHeader("Slack")).ToHaveCountAsync(1);
         await Expect(sample.Cell("api", "Slack")).ToHaveTextAsync("1日");

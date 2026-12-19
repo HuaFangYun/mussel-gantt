@@ -132,7 +132,7 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
         Assert.True(await sample.DayAsync("fix", "start") > fix);
 
         await sample.Cell("fix", "Name").ClickAsync(new() { Button = MouseButton.Right });
-        await sample.MenuItem("「タスクモード」を出す").ClickAsync();
+        await sample.MenuItem("「タスクモード」を表示").ClickAsync();
         await Expect(sample.ColumnHeader("Mode")).ToHaveCountAsync(1);
         await sample.ShowColumnsAsync(true);
         version = await sample.VersionAsync();
@@ -161,7 +161,7 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
         await sample.DragAsync(X(shape), Y(shape), X(shape) + (3 * width), Y(shape));
 
         await Expect(Preview(sample)).ToBeVisibleAsync();
-        await Expect(Preview(sample).Locator(".mussel-gantt-preview-text")).ToHaveTextAsync("2 件のタスクが動きます");
+        await Expect(Preview(sample).Locator(".mussel-gantt-preview-text")).ToHaveTextAsync("2 件のタスクの日程が変更されます");
         await Expect(sample.Bar("prepare")).ToHaveClassAsync(TentativeClass);
         await Expect(sample.Bar("launch")).ToHaveClassAsync(TentativeClass);
         await Expect(sample.Page.Locator(".mussel-gantt-origins .mussel-gantt-task.mussel-gantt-origin")).ToHaveCountAsync(3);
@@ -289,16 +289,16 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
     private static async Task ShowConstraintColumnsAsync(SamplePage sample)
     {
         await sample.Cell("fix", "Name").ClickAsync(new() { Button = MouseButton.Right }).ConfigureAwait(true);
-        await sample.MenuItem("「制約タイプ」を出す").ClickAsync().ConfigureAwait(true);
+        await sample.MenuItem("「制約タイプ」を表示").ClickAsync().ConfigureAwait(true);
         await sample.Cell("fix", "Name").ClickAsync(new() { Button = MouseButton.Right }).ConfigureAwait(true);
-        await sample.MenuItem("「制約日」を出す").ClickAsync().ConfigureAwait(true);
+        await sample.MenuItem("「制約日」を表示").ClickAsync().ConfigureAwait(true);
         await Expect(sample.ColumnHeader("ConstraintDate")).ToHaveCountAsync(1).ConfigureAwait(true);
         await sample.ShowColumnsAsync(true).ConfigureAwait(true);
     }
 
     private static async Task TurnOnPreviewAsync(SamplePage sample)
     {
-        var item = sample.Page.GetByRole(AriaRole.Menuitemcheckbox, new() { Name = "変更の下見", Exact = true });
+        var item = sample.Page.GetByRole(AriaRole.Menuitemcheckbox, new() { Name = "変更プレビュー", Exact = true });
         await sample.Cell("fix", "Name").ClickAsync(new() { Button = MouseButton.Right }).ConfigureAwait(true);
         await Expect(item).ToHaveAttributeAsync("aria-checked", "false").ConfigureAwait(true);
         await item.ClickAsync().ConfigureAwait(true);

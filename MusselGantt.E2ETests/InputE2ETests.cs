@@ -209,7 +209,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     {
         var sample = await OpenAsync(string.Empty, mode);
         await sample.Cell("fix", "Name").ClickAsync(new() { Button = MouseButton.Right });
-        await sample.MenuItem("「タスクモード」を出す").ClickAsync();
+        await sample.MenuItem("「タスクモード」を表示").ClickAsync();
         await Expect(sample.ColumnHeader("Mode")).ToHaveCountAsync(1);
         await sample.ShowColumnsAsync(true);
 

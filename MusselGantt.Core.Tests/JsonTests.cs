@@ -394,7 +394,7 @@ public sealed class JsonTests
 
         var issues = gantt.LoadJson("""{"format":"mussel-gantt","version":1,"tasks":[{"id":"a"}]}""");
 
-        Assert.Equal("タスク「a」の日付を読めないので、外しました", Assert.Single(issues).Message);
+        Assert.Equal("タスク「a」の日付を読み取れないため、タスクを除外しました", Assert.Single(issues).Message);
     }
 
     private static ImmutableArray<GanttIssue> Load(string json, out Gantt gantt)
