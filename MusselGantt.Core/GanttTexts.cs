@@ -12,7 +12,7 @@ public sealed record GanttTexts
             [GanttReasonKind.OutOfRange] = "'{0}' is out of range.",
             [GanttReasonKind.MissingTask] = "There is no task {0}.",
             [GanttReasonKind.SelfOrFamily] = "Task {0} is this task, one of its groups or one of its subtasks.",
-            [GanttReasonKind.Duplicate] = "Task {0} is given more than once.",
+            [GanttReasonKind.Duplicate] = "There's already a dependency with task {0}.",
             [GanttReasonKind.Cycle] = "The dependency would make a cycle.",
             [GanttReasonKind.GroupSuccessor] = "A group can follow only FS and SS dependencies.",
             [GanttReasonKind.FinishBeforeStart] = "The finish is before the start.",

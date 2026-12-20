@@ -10,7 +10,7 @@ public static class JapaneseTexts
             [GanttReasonKind.OutOfRange] = "「{0}」は範囲外です",
             [GanttReasonKind.MissingTask] = "{0} のタスクがありません",
             [GanttReasonKind.SelfOrFamily] = "{0} は、このタスクか、その親か子のタスクです",
-            [GanttReasonKind.Duplicate] = "{0} が複数あります",
+            [GanttReasonKind.Duplicate] = "タスク {0} との依存が重複しています",
             [GanttReasonKind.Cycle] = "依存が循環します",
             [GanttReasonKind.GroupSuccessor] = "グループには FS と SS の依存しか付けられません",
             [GanttReasonKind.FinishBeforeStart] = "終了が開始より前です",
