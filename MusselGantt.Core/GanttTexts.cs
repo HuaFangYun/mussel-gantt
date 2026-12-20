@@ -8,42 +8,42 @@ public sealed record GanttTexts
     {
         Reasons = new Dictionary<GanttReasonKind, string>
         {
-            [GanttReasonKind.Unreadable] = "'{0}' cannot be read.",
-            [GanttReasonKind.OutOfRange] = "'{0}' is out of range.",
-            [GanttReasonKind.MissingTask] = "There is no task {0}.",
-            [GanttReasonKind.SelfOrFamily] = "Task {0} is this task, one of its groups or one of its subtasks.",
+            [GanttReasonKind.Unreadable] = "The value '{0}' can't be read.",
+            [GanttReasonKind.OutOfRange] = "The value '{0}' is out of range.",
+            [GanttReasonKind.MissingTask] = "Task {0} doesn't exist.",
+            [GanttReasonKind.SelfOrFamily] = "Task {0} is this task, a parent task, or a subtask.",
             [GanttReasonKind.Duplicate] = "There's already a dependency with task {0}.",
-            [GanttReasonKind.Cycle] = "The dependency would make a cycle.",
-            [GanttReasonKind.GroupSuccessor] = "A group can follow only FS and SS dependencies.",
-            [GanttReasonKind.FinishBeforeStart] = "The finish is before the start.",
+            [GanttReasonKind.Cycle] = "This would create a circular dependency.",
+            [GanttReasonKind.GroupSuccessor] = "A group can only be the successor in an FS or SS dependency.",
+            [GanttReasonKind.FinishBeforeStart] = "The finish date is earlier than the start date.",
             [GanttReasonKind.Changed] = "The schedule has changed. Try again.",
             [GanttReasonKind.Canceled] = "The change was canceled.",
-            [GanttReasonKind.NotAllowed] = "This change is not allowed for the task.",
-            [GanttReasonKind.TooLarge] = "The image is larger than the browser can draw.",
-            [GanttReasonKind.FixedByConstraint] = "The constraint fixes this date of the task.",
-            [GanttReasonKind.FixedByMode] = "The task starts as soon as possible, so its start cannot be moved."
+            [GanttReasonKind.NotAllowed] = "This task can't be changed.",
+            [GanttReasonKind.TooLarge] = "The image is too large for the browser to draw.",
+            [GanttReasonKind.FixedByConstraint] = "This task's date is fixed by its constraint.",
+            [GanttReasonKind.FixedByMode] = "The start date can't be changed because the task mode is As Soon As Possible."
         },
         Issues = new Dictionary<GanttIssueKind, string>
         {
-            [GanttIssueKind.DuplicateId] = "The ID '{0}' is used more than once.",
-            [GanttIssueKind.InvalidParent] = "The parent '{1}' of the task '{0}' does not exist or makes a cycle.",
-            [GanttIssueKind.MilestoneWithChildren] = "The milestone '{0}' has children, so it became a task.",
-            [GanttIssueKind.MissingDates] = "The task '{0}' has no readable dates, so it was left out.",
-            [GanttIssueKind.InvalidFinish] = "The finish of the task '{0}' did not fit its start, so it was set to the start.",
-            [GanttIssueKind.InvalidProgress] = "The progress of the task '{0}' was not a whole number from 0 to 100.",
-            [GanttIssueKind.InvalidDependency] = "The dependency from '{0}' to '{1}' cannot be used.",
-            [GanttIssueKind.DuplicateDependency] = "A second dependency between '{0}' and '{1}' was left out.",
-            [GanttIssueKind.GroupSuccessor] = "The group '{1}' can follow only FS and SS dependencies, so the dependency from '{0}' was left out.",
-            [GanttIssueKind.Cycle] = "The dependency from '{0}' to '{1}' made a cycle, so it was left out.",
-            [GanttIssueKind.LagOutOfRange] = "The lag of the dependency from '{0}' to '{1}' was out of range.",
-            [GanttIssueKind.InvalidAssignment] = "The resource '{1}' of the task '{0}' does not exist or is assigned twice.",
-            [GanttIssueKind.InvalidCalendar] = "The calendar '{0}' is missing or not valid, so it was fixed or the project calendar was used.",
-            [GanttIssueKind.InvalidColor] = "The color '{0}' cannot be used, so it was left out.",
-            [GanttIssueKind.UnreadableData] = "The data of the task '{0}' cannot be read as the data type.",
-            [GanttIssueKind.InvalidDeadline] = "The deadline of the task '{0}' cannot be read, so it was left out.",
-            [GanttIssueKind.InvalidConstraint] = "The constraint of the task '{0}' cannot be read, so it was left out.",
-            [GanttIssueKind.InvalidResourceParent] = "The parent '{1}' of the resource '{0}' does not exist or makes a cycle, so it was left out.",
-            [GanttIssueKind.InvalidUnits] = "The units or max units of the resource '{0}' were not a whole number of 0 or more, so 100% was used."
+            [GanttIssueKind.DuplicateId] = "The ID '{0}' is duplicated.",
+            [GanttIssueKind.InvalidParent] = "The parent '{1}' of the task '{0}' is missing or would create a cycle, so the task was moved to the top level.",
+            [GanttIssueKind.MilestoneWithChildren] = "The milestone '{0}' has subtasks, so it was changed to a regular task.",
+            [GanttIssueKind.MissingDates] = "The dates of the task '{0}' can't be read, so the task was skipped.",
+            [GanttIssueKind.InvalidFinish] = "The finish of the task '{0}' is incorrect, so it was set to the start.",
+            [GanttIssueKind.InvalidProgress] = "The % complete of the task '{0}' is incorrect, so it was changed to a whole number from 0 to 100.",
+            [GanttIssueKind.InvalidDependency] = "The dependency from '{0}' to '{1}' is incorrect, so it was skipped.",
+            [GanttIssueKind.DuplicateDependency] = "A duplicate dependency between '{0}' and '{1}' was skipped.",
+            [GanttIssueKind.GroupSuccessor] = "The dependency from '{0}' to the group '{1}' isn't an FS or SS dependency, so it was skipped.",
+            [GanttIssueKind.Cycle] = "The dependency from '{0}' to '{1}' is circular, so it was skipped.",
+            [GanttIssueKind.LagOutOfRange] = "The lag of the dependency from '{0}' to '{1}' was out of range, so it was set to the limit.",
+            [GanttIssueKind.InvalidAssignment] = "The assignment of resource '{1}' to task '{0}' is invalid or duplicated, so it was skipped.",
+            [GanttIssueKind.InvalidCalendar] = "The calendar '{0}' doesn't exist or is incorrect, so it was corrected or the project calendar was used.",
+            [GanttIssueKind.InvalidColor] = "The color '{0}' is incorrect, so it was ignored.",
+            [GanttIssueKind.UnreadableData] = "The data of the task '{0}' can't be read as the specified type.",
+            [GanttIssueKind.InvalidDeadline] = "The deadline of the task '{0}' can't be read, so it was ignored.",
+            [GanttIssueKind.InvalidConstraint] = "The constraint of the task '{0}' can't be read, so it was ignored.",
+            [GanttIssueKind.InvalidResourceParent] = "The parent '{1}' of the resource '{0}' is missing or would create a cycle, so the resource was moved to the top level.",
+            [GanttIssueKind.InvalidUnits] = "The assignment units or max units of the resource '{0}' are incorrect, so 100% was used."
         },
         Columns = new Dictionary<GanttColumnKind, string>
         {
@@ -70,23 +70,23 @@ public sealed record GanttTexts
         },
         Violations = new Dictionary<GanttTaskEnd, string>
         {
-            [GanttTaskEnd.Start] = "The start is before {0} ({1}).",
-            [GanttTaskEnd.Finish] = "The finish is before {0} ({1})."
+            [GanttTaskEnd.Start] = "The start date is before {0} ({1}).",
+            [GanttTaskEnd.Finish] = "The finish date is before {0} ({1})."
         },
         ConstraintViolations = new Dictionary<GanttConstraintType, string>
         {
-            [GanttConstraintType.StartNoEarlierThan] = "The start is before {0} ({1}).",
-            [GanttConstraintType.StartNoLaterThan] = "The start is after {0} ({1}).",
-            [GanttConstraintType.FinishNoEarlierThan] = "The finish is before {0} ({1}).",
-            [GanttConstraintType.FinishNoLaterThan] = "The finish is after {0} ({1}).",
-            [GanttConstraintType.MustStartOn] = "The start is not {0} ({1}).",
-            [GanttConstraintType.MustFinishOn] = "The finish is not {0} ({1})."
+            [GanttConstraintType.StartNoEarlierThan] = "The start date is before {0} ({1}).",
+            [GanttConstraintType.StartNoLaterThan] = "The start date is after {0} ({1}).",
+            [GanttConstraintType.FinishNoEarlierThan] = "The finish date is before {0} ({1}).",
+            [GanttConstraintType.FinishNoLaterThan] = "The finish date is after {0} ({1}).",
+            [GanttConstraintType.MustStartOn] = "The start date isn't {0} ({1}).",
+            [GanttConstraintType.MustFinishOn] = "The finish date isn't {0} ({1})."
         },
         LateReasons = new Dictionary<GanttLateReason, string>
         {
-            [GanttLateReason.Start] = "Late start",
+            [GanttLateReason.Start] = "Delayed start",
             [GanttLateReason.Progress] = "Behind schedule",
-            [GanttLateReason.Finish] = "Late finish"
+            [GanttLateReason.Finish] = "Delayed finish"
         },
         Commands = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -131,7 +131,7 @@ public sealed record GanttTexts
             ["TaskPath"] = "Task Path",
             ["CriticalPath"] = "Critical Path",
             ["Baseline"] = "Baseline",
-            ["SaveBaseline"] = "Save Baseline",
+            ["SaveBaseline"] = "Set Baseline",
             ["ChangePreview"] = "Preview Changes",
             ["ReapplyFilter"] = "Reapply Filter",
             ["ClearFilter"] = "Clear Filter",
@@ -161,14 +161,14 @@ public sealed record GanttTexts
         },
         ShowColumnFormat = "Show {0}",
         TodayText = "Today",
-        PushedTasksFormat = "{0} task(s) moved.",
-        ChangePreviewFormat = "{0} task(s) will move.",
-        NewViolationsFormat = "{0} new violation(s).",
+        PushedTasksFormat = "Tasks rescheduled: {0}",
+        ChangePreviewFormat = "Tasks to be rescheduled: {0}",
+        NewViolationsFormat = "New violations: {0}",
         LateFormat = "{0} ({1})",
-        BaselineFormat = "Baseline: {0} – {1} (finish {2})",
+        BaselineFormat = "Baseline: {0} – {1} (finish variance {2})",
         MissedDeadlineFormat = "{0} (missed by {1})",
         CellInputLabel = "Cell input",
-        UnreadCellsFormat = "{0} cell(s) could not be read.",
+        UnreadCellsFormat = "Cells that couldn't be read: {0}",
         DependencyTitle = "Task Dependency",
         PredecessorLabel = "From",
         SuccessorLabel = "To",
@@ -181,7 +181,7 @@ public sealed record GanttTexts
         YesText = "Yes",
         NoText = "No",
         TotalRowName = "Project",
-        UnassignedRowName = "Unassigned",
+        UnassignedRowName = "Unassigned Tasks",
         WorkingDayUnit = "d",
         CalendarDayUnit = "ed",
         WorkingHourUnit = "h",

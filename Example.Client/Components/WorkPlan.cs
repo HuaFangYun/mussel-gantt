@@ -22,12 +22,12 @@ public sealed class WorkPlan
         plan.Workers.Add(new Worker { Id = 2, Name = "佐藤" });
         plan.Workers.Add(new Worker { Id = 3, Name = "鈴木" });
         plan.Add(1, "準備", null, 0, monday, monday.AddDays(10), 0);
-        plan.Add(2, "要件の整理", 1, 0, monday, monday.AddDays(4), 100, 1);
-        plan.Add(3, "画面の設計", 1, 1, monday.AddDays(7), monday.AddDays(10), 50, 2);
+        plan.Add(2, "要件整理", 1, 0, monday, monday.AddDays(4), 100, 1);
+        plan.Add(3, "画面設計", 1, 1, monday.AddDays(7), monday.AddDays(10), 50, 2);
         plan.Add(4, "作成", null, 1, monday.AddDays(11), monday.AddDays(18), 0);
-        plan.Add(5, "画面の作成", 4, 0, monday.AddDays(11), monday.AddDays(18), 0, 2);
-        plan.Add(6, "API の作成", 4, 1, monday.AddDays(11), monday.AddDays(17), 0, 3);
-        plan.Add(7, "確かめ", null, 2, monday.AddDays(21), monday.AddDays(23), 0, 1);
+        plan.Add(5, "画面作成", 4, 0, monday.AddDays(11), monday.AddDays(18), 0, 2);
+        plan.Add(6, "API 作成", 4, 1, monday.AddDays(11), monday.AddDays(17), 0, 3);
+        plan.Add(7, "確認", null, 2, monday.AddDays(21), monday.AddDays(23), 0, 1);
         plan.Links.Add(new WorkLink { From = 2, To = 3 });
         plan.Links.Add(new WorkLink { From = 3, To = 5 });
         plan.Links.Add(new WorkLink { From = 3, To = 6 });

@@ -4,7 +4,7 @@
 
 <div class="gantt-page with-tools">
     <div class="page-tools">
-        <MudTextField @bind-Value="search" @bind-Value:after="Search" Placeholder="タスク名でフィルター" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Class="page-search" data-action="search" />
+        <MudTextField @bind-Value="search" @bind-Value:after="Search" Placeholder="タスク名で絞り込み" Variant="Variant.Outlined" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" Class="page-search" data-action="search" />
     </div>
     <div class="gantt-host">
         <MusselGanttView Gantt="gantt" Layout="Layout" @bind-TaskFilter="filter" @bind-TaskFilter:after="ClearSearch" />

@@ -71,7 +71,7 @@ public static class SampleSchedules
                 new GanttCalendar
                 {
                     Id = "sato",
-                    Name = "佐藤の暦",
+                    Name = "佐藤のカレンダー",
                     BaseCalendarId = "standard",
                     Days = [new GanttCalendarDay { Date = Day(6), Kind = GanttDayKind.NonWorking, Name = "休暇" }, new GanttCalendarDay { Date = Day(7), Kind = GanttDayKind.NonWorking, Name = "休暇" }]
                 }
@@ -85,16 +85,16 @@ public static class SampleSchedules
             gantt.Add(new GanttResource { Id = "ito", Name = "伊藤", ParentId = "ui" });
             Group(gantt, "design", "デザイン", start);
             Staff(gantt, "wire", "ワイヤーフレーム", "design", Day(0), 4, new GanttAssignment("tanaka"));
-            Staff(gantt, "visual", "画面のデザイン", "design", Day(4), 5, new GanttAssignment("ito"));
-            Staff(gantt, "icons", "アイコンの作成", "design", Day(2), 6, new GanttAssignment("ito", 50), new GanttAssignment("suzuki", 50));
+            Staff(gantt, "visual", "画面デザイン", "design", Day(4), 5, new GanttAssignment("ito"));
+            Staff(gantt, "icons", "アイコン作成", "design", Day(2), 6, new GanttAssignment("ito", 50), new GanttAssignment("suzuki", 50));
             Group(gantt, "build", "開発", start);
-            Staff(gantt, "api", "API の作成", "build", Day(0), 8, new GanttAssignment("aoki"));
-            Staff(gantt, "batch", "バッチの作成", "build", Day(3), 4, new GanttAssignment("aoki"));
-            Staff(gantt, "pages", "画面の作成", "build", Day(4), 5, new GanttAssignment("sato"));
+            Staff(gantt, "api", "API 作成", "build", Day(0), 8, new GanttAssignment("aoki"));
+            Staff(gantt, "batch", "バッチ作成", "build", Day(3), 4, new GanttAssignment("aoki"));
+            Staff(gantt, "pages", "画面作成", "build", Day(4), 5, new GanttAssignment("sato"));
             Staff(gantt, "review", "コードレビュー", "build", Day(0), 10, new GanttAssignment("suzuki", 50));
             Group(gantt, "release", "公開", start);
-            Staff(gantt, "manual", "マニュアルの作成", "release", Day(9), 3);
-            Staff(gantt, "check", "公開前の確認", "release", Day(12), 2);
+            Staff(gantt, "manual", "マニュアル作成", "release", Day(9), 3);
+            Staff(gantt, "check", "公開前確認", "release", Day(12), 2);
             Milestone(gantt, "launch", "公開", "release", Day(13));
             Link(gantt, "wire", "visual");
             Link(gantt, "visual", "pages", GanttDependencyType.StartToStart);
@@ -129,15 +129,15 @@ public static class SampleSchedules
             gantt.Add(new GanttResource { Id = "aoki", Name = "青木" });
             gantt.Add(new GanttResource { Id = "sato", Name = "佐藤" });
             var nine = day.ToDateTime(new TimeOnly(9, 0));
-            gantt.Add(new GanttTask { Id = "switch", Name = "システムの入れ替え", Start = nine, Finish = nine });
+            gantt.Add(new GanttTask { Id = "switch", Name = "システム更改", Start = nine, Finish = nine });
             Hourly(gantt, "backup", "バックアップ", nine, 2, "aoki");
-            gantt.Add(new GanttTask { Id = "stop", Name = "サービスの停止", ParentId = "switch", Kind = GanttTaskKind.Milestone, Start = nine, Finish = nine });
-            Hourly(gantt, "move", "データの移行", nine, 3, "aoki");
-            Hourly(gantt, "verify", "動作の確認", nine, 2, "sato");
+            gantt.Add(new GanttTask { Id = "stop", Name = "サービス停止", ParentId = "switch", Kind = GanttTaskKind.Milestone, Start = nine, Finish = nine });
+            Hourly(gantt, "move", "データ移行", nine, 3, "aoki");
+            Hourly(gantt, "verify", "動作確認", nine, 2, "sato");
             var late = day.ToDateTime(new TimeOnly(22, 0));
-            gantt.Add(new GanttTask { Id = "night", Name = "夜間のバッチ", ParentId = "switch", Start = late, Finish = late, CalendarId = "night" });
+            gantt.Add(new GanttTask { Id = "night", Name = "夜間バッチ", ParentId = "switch", Start = late, Finish = late, CalendarId = "night" });
             gantt.SetWorkingTime("night", TimeSpan.FromHours(4));
-            Hourly(gantt, "report", "結果の報告", nine, 1, "sato");
+            Hourly(gantt, "report", "結果報告", nine, 1, "sato");
             Link(gantt, "backup", "stop");
             Link(gantt, "stop", "move");
             gantt.Connect(new GanttDependency { PredecessorId = "move", SuccessorId = "verify", Lag = new GanttLag(1, GanttLagUnit.WorkingHours) });
@@ -173,22 +173,22 @@ public static class SampleSchedules
             gantt.Add(new GanttResource { Id = "suzuki", Name = "鈴木" });
             gantt.Add(new GanttResource { Id = "tanaka", Name = "田中" });
             Group(gantt, "plan", "企画", start);
-            Task(gantt, "needs", "要件の整理", "plan", start, 5, "aoki");
-            Task(gantt, "survey", "競合の調査", "plan", start, 3, "sato");
-            Milestone(gantt, "approve", "企画の承認", "plan", start);
+            Task(gantt, "needs", "要件整理", "plan", start, 5, "aoki");
+            Task(gantt, "survey", "競合調査", "plan", start, 3, "sato");
+            Milestone(gantt, "approve", "企画承認", "plan", start);
             Group(gantt, "design", "設計", start);
-            Task(gantt, "screens", "画面の設計", "design", start, 6, "suzuki");
-            Task(gantt, "data", "データの設計", "design", start, 4, "tanaka");
-            Milestone(gantt, "review", "設計の確認", "design", start);
+            Task(gantt, "screens", "画面設計", "design", start, 6, "suzuki");
+            Task(gantt, "data", "データ設計", "design", start, 4, "tanaka");
+            Milestone(gantt, "review", "設計確認", "design", start);
             Group(gantt, "build", "開発", start);
-            Task(gantt, "pages", "画面の作成", "build", start, pagesDays, "suzuki", "sato");
-            Task(gantt, "api", "API の作成", "build", start, 8, "tanaka");
+            Task(gantt, "pages", "画面作成", "build", start, pagesDays, "suzuki", "sato");
+            Task(gantt, "api", "API 作成", "build", start, 8, "tanaka");
             Task(gantt, "join", "結合", "build", start, 4, "aoki");
             Group(gantt, "test", "テスト", start);
-            gantt.Add(new GanttTask { Id = "accept", Name = "受け入れテスト", ParentId = "test", Start = StartOf(start.AddDays(29)), Finish = EndOf(start.AddDays(32)), Mode = GanttTaskMode.Manual, Assignments = [new("aoki")], Notes = "手動で日付を決めたタスク" });
-            Task(gantt, "fix", "不具合の修正", "test", start, 3, "suzuki");
+            gantt.Add(new GanttTask { Id = "accept", Name = "受け入れテスト", ParentId = "test", Start = StartOf(start.AddDays(29)), Finish = EndOf(start.AddDays(32)), Mode = GanttTaskMode.Manual, Assignments = [new("aoki")], Notes = "手動スケジュールのタスク" });
+            Task(gantt, "fix", "不具合修正", "test", start, 3, "suzuki");
             Group(gantt, "release", "公開", start);
-            Task(gantt, "prepare", "公開の準備", "release", start, 2, "tanaka");
+            Task(gantt, "prepare", "公開準備", "release", start, 2, "tanaka");
             Milestone(gantt, "launch", "公開", "release", start);
             Link(gantt, "needs", "approve");
             Link(gantt, "survey", "approve");

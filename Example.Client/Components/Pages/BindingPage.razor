@@ -5,7 +5,7 @@
 <div class="gantt-page with-tools">
     <div class="page-tools">
         <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="save" OnClick="Save">保存</MudButton>
-        <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="change" OnClick="ChangeFromOutside">アプリ側で変更</MudButton>
+        <MudButton Size="Size.Small" Variant="Variant.Outlined" data-action="change" OnClick="ChangeFromOutside">アプリ側のデータを変更</MudButton>
         <MudSwitch T="bool" @bind-Value="monday" Label="開始日を月曜日に合わせる" Color="Color.Primary" Size="Size.Small" data-action="monday" />
         <MudSwitch T="bool" @bind-Value="snap" Label="幅を 20 px 単位に合わせる" Color="Color.Primary" Size="Size.Small" data-action="snap" />
     </div>
@@ -15,7 +15,7 @@
     <div class="app-values">
         <table class="app-table" data-values="items">
             <thead>
-                <tr><th>ID</th><th>名前</th><th>開始</th><th>終了</th><th>親</th><th>順</th><th>進捗</th></tr>
+                <tr><th>ID</th><th>名前</th><th>開始日</th><th>終了日</th><th>親</th><th>順序</th><th>達成率</th></tr>
             </thead>
             <tbody>
                 @foreach (var item in plan.Items)
