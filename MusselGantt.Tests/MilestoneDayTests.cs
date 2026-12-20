@@ -36,7 +36,7 @@ public sealed class MilestoneDayTests : BunitContext
         Assert.StartsWith("m\nTue 11/10/2026 – Tue 11/10/2026\n", tooltip, StringComparison.Ordinal);
         Assert.Contains("\nBaseline: Tue 11/10/2026 – Tue 11/10/2026 (", tooltip, StringComparison.Ordinal);
         Assert.EndsWith("\nStart No Earlier Than: Tue 11/10/2026", tooltip, StringComparison.Ordinal);
-        Assert.Contains("\nThe start is before Wed 11/11/2026 (Start No Earlier Than).", view.Find(".mussel-gantt-bars .mussel-gantt-task[data-id='late'] title").TextContent, StringComparison.Ordinal);
+        Assert.Contains("\nThe start date is before Wed 11/11/2026 (Start No Earlier Than).", view.Find(".mussel-gantt-bars .mussel-gantt-task[data-id='late'] title").TextContent, StringComparison.Ordinal);
     }
 
     [Fact]

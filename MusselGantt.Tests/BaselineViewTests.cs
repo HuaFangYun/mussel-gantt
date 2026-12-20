@@ -50,8 +50,8 @@ public sealed class BaselineViewTests : BunitContext
         var m = BaselineOf(view, "m");
         Assert.Contains("mussel-gantt-over-mark", m.GetAttribute("class"), StringComparison.Ordinal);
         Assert.Equal($"translate({Svg.Number(axis.X(Nov(9)) + 12)},0) rotate(45)", m.QuerySelector("rect.mussel-gantt-baseline-diamond")!.GetAttribute("transform"));
-        Assert.EndsWith("\nBaseline: Mon 11/2/2026 – Wed 11/4/2026 (finish +2d)", Tooltip(view, "a"), StringComparison.Ordinal);
-        Assert.EndsWith("\nBaseline: Mon 11/9/2026 – Fri 11/13/2026 (finish -5d)", Tooltip(view, "c"), StringComparison.Ordinal);
+        Assert.EndsWith("\nBaseline: Mon 11/2/2026 – Wed 11/4/2026 (finish variance +2d)", Tooltip(view, "a"), StringComparison.Ordinal);
+        Assert.EndsWith("\nBaseline: Mon 11/9/2026 – Fri 11/13/2026 (finish variance -5d)", Tooltip(view, "c"), StringComparison.Ordinal);
         Assert.DoesNotContain("Baseline", Tooltip(view, "n"), StringComparison.Ordinal);
     }
 

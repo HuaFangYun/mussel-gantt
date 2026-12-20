@@ -76,7 +76,7 @@ public sealed class BaselineE2ETests(AppFixture app) : IClassFixture<AppFixture>
         await Expect(sample.ColumnHeader("Deadline")).ToHaveCountAsync(1);
         await sample.ShowColumnsAsync(true);
         await Expect(sample.Cell("join", "Deadline")).ToHaveClassAsync(new Regex("mussel-gantt-issue"));
-        await Expect(sample.Cell("join", "Deadline")).ToHaveAttributeAsync("title", new Regex("過ぎる"));
+        await Expect(sample.Cell("join", "Deadline")).ToHaveAttributeAsync("title", new Regex("超過"));
 
         var finish = Int32.Parse(await sample.Cell("fix", "Deadline").GetAttributeAsync("data-day") ?? "0", CultureInfo.InvariantCulture);
         await sample.Cell("fix", "Deadline").ClickAsync();

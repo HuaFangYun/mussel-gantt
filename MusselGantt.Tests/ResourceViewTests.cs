@@ -102,7 +102,7 @@ public sealed class ResourceViewTests : BunitContext
     {
         var view = RenderView(Staffed());
 
-        Assert.Equal(["Team", "Kim", "a", "b", "Lee", "b", "m", "Solo", "Unassigned", "u"], Names(view));
+        Assert.Equal(["Team", "Kim", "a", "b", "Lee", "b", "m", "Solo", "Unassigned Tasks", "u"], Names(view));
         Assert.Equal(["p1", "p2"], view.FindAll(".mussel-gantt-table .mussel-gantt-row[data-id='b']").Select(static x => x.GetAttribute("data-resource")));
         Assert.Equal(["Team", "Kim"], view.FindAll(".mussel-gantt-table .mussel-gantt-overallocated").Select(static x => x.QuerySelector(".mussel-gantt-text")!.TextContent));
         Assert.Equal(5, view.FindAll(".mussel-gantt-table .mussel-gantt-resource").Count);
@@ -156,7 +156,7 @@ public sealed class ResourceViewTests : BunitContext
         await view.InvokeAsync(() => view.Instance.OnToggleResourceAsync("t"));
 
         Assert.Equal(["t"], reported);
-        Assert.Equal(["Team", "Solo", "Unassigned", "u"], Names(view));
+        Assert.Equal(["Team", "Solo", "Unassigned Tasks", "u"], Names(view));
 
         await view.InvokeAsync(() => view.Instance.OnToggleResourceAsync("missing"));
 
@@ -220,7 +220,7 @@ public sealed class ResourceViewTests : BunitContext
         gantt.Replace(gantt.Find("u")! with { Assignments = [new GanttAssignment("solo")] });
         var view = RenderView(gantt);
 
-        Assert.Equal(["Team", "Kim", "a", "b", "Lee", "b", "m", "Solo", "u", "Unassigned"], Names(view));
+        Assert.Equal(["Team", "Kim", "a", "b", "Lee", "b", "m", "Solo", "u", "Unassigned Tasks"], Names(view));
     }
 
     [Fact]
@@ -275,7 +275,7 @@ public sealed class ResourceViewTests : BunitContext
         Assert.Equal("p1:100,solo:50", Assigned(gantt, "b"));
         Assert.Equal(GanttOperation.Move, changing!.Operation);
         Assert.Equal(GanttChangeParts.Assignments, changing.Changes.GetTaskChanges("b") & GanttChangeParts.Assignments);
-        Assert.Equal(["Team", "Kim", "a", "b", "Lee", "m", "Solo", "b", "Unassigned", "u"], Names(view));
+        Assert.Equal(["Team", "Kim", "a", "b", "Lee", "m", "Solo", "b", "Unassigned Tasks", "u"], Names(view));
     }
 
     [Fact]
@@ -393,7 +393,7 @@ public sealed class ResourceViewTests : BunitContext
         await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.CollapseAll, null, null));
 
         Assert.Equal(["p1", "p2", "t"], reported!.Order(StringComparer.Ordinal));
-        Assert.Equal(["Team", "Solo", "Unassigned", "u"], Names(view));
+        Assert.Equal(["Team", "Solo", "Unassigned Tasks", "u"], Names(view));
         Assert.Empty(view.Instance.Selection.TaskIds);
 
         await view.InvokeAsync(() => view.Instance.ExecuteFromScriptAsync(GanttCommands.ExpandToLevel, null, "2"));

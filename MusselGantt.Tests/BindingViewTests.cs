@@ -8,7 +8,7 @@ using static MusselGantt.ViewTestData;
 
 public sealed class BindingViewTests : BunitContext
 {
-    private const string NotAllowed = "This change is not allowed for the task.";
+    private const string NotAllowed = "This task can't be changed.";
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 

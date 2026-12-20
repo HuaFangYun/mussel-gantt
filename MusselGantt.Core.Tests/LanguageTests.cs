@@ -4,8 +4,8 @@ public sealed class LanguageTests
 {
     [Theory]
     [InlineData("ja-JP", "依存が循環します")]
-    [InlineData("en-US", "The dependency would make a cycle.")]
-    [InlineData("fr-FR", "The dependency would make a cycle.")]
+    [InlineData("en-US", "This would create a circular dependency.")]
+    [InlineData("fr-FR", "This would create a circular dependency.")]
     public void TextsFollowTheUserInterfaceCulture(string culture, string expected)
     {
         using var scope = new UiCultureScope(culture);
@@ -18,8 +18,8 @@ public sealed class LanguageTests
     {
         using var scope = new UiCultureScope("en-US");
 
-        Assert.Equal("There is no task 12.", MusselGanttOptions.Default.Localize(new GanttReason(GanttReasonKind.MissingTask) { Arguments = ["12"] }).Message);
-        Assert.Equal("The ID 'a' is used more than once.", MusselGanttOptions.Default.Localize(new GanttIssue(GanttIssueSeverity.Error, GanttIssueKind.DuplicateId, null) { Arguments = ["a"] }).Message);
+        Assert.Equal("Task 12 doesn't exist.", MusselGanttOptions.Default.Localize(new GanttReason(GanttReasonKind.MissingTask) { Arguments = ["12"] }).Message);
+        Assert.Equal("The ID 'a' is duplicated.", MusselGanttOptions.Default.Localize(new GanttIssue(GanttIssueSeverity.Error, GanttIssueKind.DuplicateId, null) { Arguments = ["a"] }).Message);
         Assert.Equal("Mine", MusselGanttOptions.Default.Localize(new GanttReason(GanttReasonKind.App, "Mine")).Message);
     }
 
@@ -67,7 +67,7 @@ public sealed class LanguageTests
     }
 
     [Theory]
-    [InlineData("ja-JP", "タスク名", "全体")]
+    [InlineData("ja-JP", "タスク名", "プロジェクト")]
     [InlineData("en-US", "Task Name", "Project")]
     [InlineData("fr-FR", "Task Name", "Project")]
     public void LabelsFollowTheGivenCulture(string culture, string name, string total)
@@ -75,7 +75,7 @@ public sealed class LanguageTests
         var info = CultureInfo.GetCultureInfo(culture);
 
         Assert.Equal((name, total), (MusselGanttOptions.Default.ColumnName(GanttColumnKind.Name, info), MusselGanttOptions.Default.TotalRowName(info)));
-        Assert.Equal(culture == "ja-JP" ? "開始が {0} より前です({1})" : "The start is before {0} ({1}).", MusselGanttOptions.Default.ViolationText(GanttTaskEnd.Start, info));
+        Assert.Equal(culture == "ja-JP" ? "開始日が {0} より前です({1})" : "The start date is before {0} ({1}).", MusselGanttOptions.Default.ViolationText(GanttTaskEnd.Start, info));
     }
 
     [Fact]

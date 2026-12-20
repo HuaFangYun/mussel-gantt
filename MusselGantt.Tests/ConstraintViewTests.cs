@@ -6,11 +6,11 @@ using static MusselGantt.ViewTestData;
 
 public sealed class ConstraintViewTests : BunitContext
 {
-    private const string NotAllowed = "This change is not allowed for the task.";
+    private const string NotAllowed = "This task can't be changed.";
 
-    private const string FixedByConstraint = "The constraint fixes this date of the task.";
+    private const string FixedByConstraint = "This task's date is fixed by its constraint.";
 
-    private const string FixedByMode = "The task starts as soon as possible, so its start cannot be moved.";
+    private const string FixedByMode = "The start date can't be changed because the task mode is As Soon As Possible.";
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 
@@ -54,7 +54,7 @@ public sealed class ConstraintViewTests : BunitContext
         var date = await Commit(view, "c", "ConstraintDate", "11/16/2026", unreadable.Rejections);
         var group = await Commit(view, "g", "Constraint", "SNET", date.Rejections);
 
-        Assert.Equal((false, "'soon' cannot be read."), (unreadable.Accepted, unreadable.Reason));
+        Assert.Equal((false, "The value 'soon' can't be read."), (unreadable.Accepted, unreadable.Reason));
         Assert.Equal((false, NotAllowed), (date.Accepted, date.Reason));
         Assert.Equal((false, NotAllowed), (group.Accepted, group.Reason));
         Assert.Null(gantt.Find("c")!.Constraint);
@@ -194,7 +194,7 @@ public sealed class ConstraintViewTests : BunitContext
         Assert.Equal("mussel-gantt-constraint mussel-gantt-constraint-bad", Mark(view, "bad").GetAttribute("class"));
         Assert.Empty(view.FindAll(".mussel-gantt-bars .mussel-gantt-task[data-id='g'] .mussel-gantt-constraint"));
         Assert.EndsWith("\nStart No Earlier Than: Mon 11/9/2026", Tooltip(view, "lower"), StringComparison.Ordinal);
-        Assert.Contains("\nThe start is before Mon 11/9/2026 (Start No Earlier Than).", Tooltip(view, "bad"), StringComparison.Ordinal);
+        Assert.Contains("\nThe start date is before Mon 11/9/2026 (Start No Earlier Than).", Tooltip(view, "bad"), StringComparison.Ordinal);
         Assert.DoesNotContain("Start No Earlier Than", Tooltip(view, "g"), StringComparison.Ordinal);
     }
 

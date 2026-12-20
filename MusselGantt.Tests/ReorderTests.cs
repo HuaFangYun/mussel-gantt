@@ -10,11 +10,11 @@ public sealed class ReorderTests : BunitContext
 {
     private const string Changed = "The schedule has changed. Try again.";
 
-    private const string Cycle = "The dependency would make a cycle.";
+    private const string Cycle = "This would create a circular dependency.";
 
-    private const string NotAllowed = "This change is not allowed for the task.";
+    private const string NotAllowed = "This task can't be changed.";
 
-    private const string InsideG = "Task 2 is this task, one of its groups or one of its subtasks.";
+    private const string InsideG = "Task 2 is this task, a parent task, or a subtask.";
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 

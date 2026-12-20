@@ -60,7 +60,7 @@ public sealed class CalendarColumnTests : BunitContext
         var unknown = await Commit(view, "c", "Calendar", "Nights", named.Rejections);
         var cleared = await Commit(view, "c", "Calendar", string.Empty, unknown.Rejections);
 
-        Assert.Equal((false, "'Nights' cannot be read."), (unknown.Accepted, unknown.Reason));
+        Assert.Equal((false, "The value 'Nights' can't be read."), (unknown.Accepted, unknown.Reason));
         Assert.True(cleared.Accepted);
         Assert.Null(gantt.Find("c")!.CalendarId);
         Assert.Equal((Nov(2), Nov(6)), DatesOf(gantt, "c"));
@@ -86,7 +86,7 @@ public sealed class CalendarColumnTests : BunitContext
 
         Assert.All([yes, blank, no], static x => Assert.True(x.Accepted));
         Assert.False(gantt.Find("c")!.IgnoreResourceCalendars);
-        Assert.Equal((false, "'maybe' cannot be read."), (maybe.Accepted, maybe.Reason));
+        Assert.Equal((false, "The value 'maybe' can't be read."), (maybe.Accepted, maybe.Reason));
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class CalendarColumnTests : BunitContext
         var locked = await Commit(view, "c", "Calendar", "Four days");
         var group = await Commit(view, "g", "IgnoreResourceCalendars", "Yes", locked.Rejections);
 
-        Assert.Equal((false, "This change is not allowed for the task."), (locked.Accepted, locked.Reason));
+        Assert.Equal((false, "This task can't be changed."), (locked.Accepted, locked.Reason));
         Assert.False(group.Accepted);
         Assert.True(Cell(view, "c", "Calendar").HasAttribute("aria-readonly"));
         Assert.Equal((null, false), (gantt.Find("c")!.CalendarId, gantt.Find("g")!.IgnoreResourceCalendars));
@@ -133,7 +133,7 @@ public sealed class CalendarColumnTests : BunitContext
 
         var group = await Commit(view, "g", "Calendar", "Four days");
 
-        Assert.Equal((false, "This change is not allowed for the task."), (group.Accepted, group.Reason));
+        Assert.Equal((false, "This task can't be changed."), (group.Accepted, group.Reason));
         Assert.Null(gantt.Find("g")!.CalendarId);
     }
 
@@ -162,7 +162,7 @@ public sealed class CalendarColumnTests : BunitContext
         var count = gantt.Snapshot.Resources.Length;
         var broken = await Commit(view, "c", "Resources", "Mori, Kim[half]", team.Rejections);
 
-        Assert.Equal((false, "'half' cannot be read."), (broken.Accepted, broken.Reason));
+        Assert.Equal((false, "The value 'half' can't be read."), (broken.Accepted, broken.Reason));
         Assert.Equal(count, gantt.Snapshot.Resources.Length);
         Assert.Equal([("Team [A]", 200)], Assigned(gantt, "c"));
     }

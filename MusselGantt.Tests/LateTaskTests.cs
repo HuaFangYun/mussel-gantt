@@ -48,8 +48,8 @@ public sealed class LateTaskTests : BunitContext
         var mark = cell.QuerySelector(".mussel-gantt-late-mark")!;
         Assert.Equal(("!", "true"), (mark.TextContent, mark.GetAttribute("aria-hidden")));
         Assert.Equal("20%", cell.QuerySelector(".mussel-gantt-percent")!.TextContent);
-        Assert.Equal("Late finish (1d)", Title(view, "m"));
-        Assert.Equal("Late finish (0.5d)", Title(view, "one"));
+        Assert.Equal("Delayed finish (1d)", Title(view, "m"));
+        Assert.Equal("Delayed finish (0.5d)", Title(view, "one"));
         Assert.Equal("Behind schedule (2d)", Title(view, "g"));
         Assert.Null(Title(view, "b"));
         Assert.Null(Title(view, "early"));

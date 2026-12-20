@@ -246,7 +246,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
 
         await sample.Mouse.DblClickAsync((float)point[0], (float)point[1]);
         await Expect(sample.Page.Locator(".mussel-gantt-dialog")).ToBeVisibleAsync();
-        await Expect(sample.Page.Locator(".mussel-gantt-dialog-value").First).ToHaveTextAsync("10 画面の作成");
+        await Expect(sample.Page.Locator(".mussel-gantt-dialog-value").First).ToHaveTextAsync("10 画面作成");
         await sample.Page.Locator(".mussel-gantt-dialog-type").SelectOptionAsync("2");
         await sample.Page.Locator(".mussel-gantt-dialog-ok").ClickAsync();
         await sample.WaitForSettledAsync(version);
@@ -407,8 +407,8 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         var dimmed = new Regex("mussel-gantt-off-path");
 
         await sample.Mouse.ClickAsync((float)(shape[0] + (shape[2] / 2)), (float)(shape[1] + (shape[3] / 2)), new() { Button = MouseButton.Right });
-        await Expect(sample.MenuItem("経路の強調")).ToHaveAttributeAsync("aria-checked", "false");
-        await sample.MenuItem("経路の強調").ClickAsync();
+        await Expect(sample.MenuItem("タスクパス")).ToHaveAttributeAsync("aria-checked", "false");
+        await sample.MenuItem("タスクパス").ClickAsync();
 
         await Expect(sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link[data-from='review'][data-to='api']")).ToHaveClassAsync(new Regex("mussel-gantt-path-predecessor"));
         await Expect(sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-link[data-from='api'][data-to='join']")).ToHaveClassAsync(new Regex("mussel-gantt-path-successor"));
@@ -422,8 +422,8 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await Expect(sample.Bar("api")).Not.ToHaveClassAsync(dimmed);
 
         await sample.Cell("api", "Name").ClickAsync(new() { Button = MouseButton.Right });
-        await Expect(sample.MenuItem("経路の強調")).ToHaveAttributeAsync("aria-checked", "true");
-        await sample.MenuItem("経路の強調").ClickAsync();
+        await Expect(sample.MenuItem("タスクパス")).ToHaveAttributeAsync("aria-checked", "true");
+        await sample.MenuItem("タスクパス").ClickAsync();
 
         await Expect(sample.Page.Locator(".mussel-gantt-chart .mussel-gantt-off-path")).ToHaveCountAsync(0);
     }
@@ -450,7 +450,7 @@ public sealed class OperationE2ETests(AppFixture app) : IClassFixture<AppFixture
         await Expect(sample.Bar("api").Locator("rect.mussel-gantt-critical-mark")).ToHaveCountAsync(0);
 
         await sample.Cell("data", "Name").ClickAsync(new() { Button = MouseButton.Right });
-        await sample.MenuItem("「余裕」を表示").ClickAsync();
+        await sample.MenuItem("「総余裕期間」を表示").ClickAsync();
 
         await Expect(sample.ColumnHeader("Slack")).ToHaveCountAsync(1);
         await Expect(sample.Cell("api", "Slack")).ToHaveTextAsync("1日");

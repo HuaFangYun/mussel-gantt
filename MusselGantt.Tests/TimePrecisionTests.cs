@@ -282,7 +282,7 @@ public sealed class TimePrecisionTests : BunitContext
         Assert.True(start.Accepted && clock.Accepted && finish.Accepted);
         Assert.Equal((At(Nov(3), 13, 15), At(Nov(4), 17)), (gantt.Find("a")!.Start, gantt.Find("a")!.Finish));
         var refused = await Commit(view, "a", "Finish", "11/3/2026 9:00", finish.Rejections);
-        Assert.Equal((false, "The finish is before the start."), (refused.Accepted, refused.Reason));
+        Assert.Equal((false, "The finish date is earlier than the start date."), (refused.Accepted, refused.Reason));
     }
 
     [Fact]

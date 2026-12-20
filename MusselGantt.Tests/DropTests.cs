@@ -10,7 +10,7 @@ public sealed class DropTests : BunitContext
 {
     private const string Changed = "The schedule has changed. Try again.";
 
-    private const string NotAllowed = "This change is not allowed for the task.";
+    private const string NotAllowed = "This task can't be changed.";
 
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-US");
 

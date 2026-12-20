@@ -32,7 +32,7 @@ public sealed class ChangePreviewTests : BunitContext
 
         Assert.Equal((Nov(2), Nov(6)), DatesOf(gantt, "a"));
         Assert.Empty(changing);
-        Assert.Equal(["3 task(s) will move."], Lines(controller, 0));
+        Assert.Equal(["Tasks to be rescheduled: 3"], Lines(controller, 0));
         Assert.Equal(version.ToString(CultureInfo.InvariantCulture), view.Find(".mussel-gantt").GetAttribute("data-version"));
         Assert.Equal(["a", "b", "g", "m"], TentativeBars(view));
         Assert.Equal(Nov(11).DayNumber.ToString(CultureInfo.InvariantCulture), Bar(view, "b").GetAttribute("data-start"));
@@ -102,7 +102,7 @@ public sealed class ChangePreviewTests : BunitContext
         var pending = Move(view, "q", Nov(3), manual.Rejections);
         await view.WaitForAssertionAsync(() => Assert.Single(controller.Invocations["showPreview"]));
 
-        Assert.Equal(["1 task(s) will move.", "1 new violation(s)."], Lines(controller, 0));
+        Assert.Equal(["Tasks to be rescheduled: 1", "New violations: 1"], Lines(controller, 0));
         Assert.Equal(["q"], TentativeBars(view));
         Assert.Contains("mussel-gantt-link-bad", view.Find(".mussel-gantt-links path.mussel-gantt-link").GetAttribute("class"), StringComparison.Ordinal);
 
@@ -185,7 +185,7 @@ public sealed class ChangePreviewTests : BunitContext
         await view.InvokeAsync(() => gantt.Disconnect("b", "m"));
         await view.WaitForAssertionAsync(() => Assert.Equal(2, controller.Invocations["showPreview"].Count));
 
-        Assert.Equal(["2 task(s) will move."], Lines(controller, 1));
+        Assert.Equal(["Tasks to be rescheduled: 2"], Lines(controller, 1));
         Assert.DoesNotContain("m", TentativeBars(view));
 
         await view.InvokeAsync(() => view.Instance.AnswerPreview(true));

@@ -63,11 +63,11 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
 
         await sample.Cell("api", "Name").ClickAsync();
         await sample.Keyboard.PressAsync("F2");
-        await Expect(sample.Sink).ToHaveValueAsync("API の作成");
+        await Expect(sample.Sink).ToHaveValueAsync("API 作成");
         await sample.Keyboard.TypeAsync("X");
-        await Expect(sample.Sink).ToHaveValueAsync("API の作成X");
+        await Expect(sample.Sink).ToHaveValueAsync("API 作成X");
         await sample.Keyboard.PressAsync("Escape");
-        await Expect(sample.Cell("api", "Name")).ToHaveTextAsync("API の作成");
+        await Expect(sample.Cell("api", "Name")).ToHaveTextAsync("API 作成");
         await sample.Cell("api", "Duration").DblClickAsync();
 
         await Expect(sample.Sink).ToHaveValueAsync("6日");
@@ -84,7 +84,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Keyboard.TypeAsync("abc");
         await sample.Keyboard.PressAsync("Enter");
 
-        await Expect(sample.Reason).ToHaveTextAsync("「abc」を読めません");
+        await Expect(sample.Reason).ToHaveTextAsync("「abc」を読み取れません");
         await Expect(sample.Page.Locator(".mussel-gantt-sink.mussel-gantt-invalid")).ToHaveCountAsync(1);
         await Expect(sample.Sink).ToHaveValueAsync("abc");
         await Expect(sample.ActiveCell("api", "Duration")).ToHaveCountAsync(1);
@@ -103,7 +103,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Keyboard.TypeAsync("abc");
         await sample.Keyboard.PressAsync("Enter");
 
-        await Expect(sample.Reason).ToHaveTextAsync("「abc」を読めません");
+        await Expect(sample.Reason).ToHaveTextAsync("「abc」を読み取れません");
         await Expect(sample.ActiveCell("join", "Duration")).ToHaveCountAsync(1);
         await Expect(sample.Cell("api", "Duration")).ToHaveTextAsync("6日");
         await sample.Keyboard.PressAsync("ArrowDown");
@@ -121,7 +121,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await sample.Keyboard.PressAsync("Enter");
 
         await Expect(sample.Reason).ToHaveTextAsync("このサンプルでは変更できません");
-        await Expect(sample.Cell("api", "Name")).ToHaveTextAsync("API の作成");
+        await Expect(sample.Cell("api", "Name")).ToHaveTextAsync("API 作成");
         await Expect(sample.Page.Locator(".mussel-gantt-pending-cell")).ToHaveCountAsync(0);
         await Expect(sample.ActiveCell("join", "Name")).ToHaveCountAsync(1);
     }
@@ -140,7 +140,7 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(sample.Cell("launch", "Name")).ToHaveTextAsync("公開の日");
         await Expect(sample.Rows.Filter(new() { HasText = "追加1" }).Locator(".mussel-gantt-cell[data-col='Duration']")).ToHaveTextAsync("2日");
         await Expect(sample.Rows.Filter(new() { HasText = "追加2" })).ToHaveCountAsync(1);
-        await Expect(sample.Reason).ToHaveTextAsync("1 個のセルを読めませんでした");
+        await Expect(sample.Reason).ToHaveTextAsync("1 個のセルを読み取れませんでした");
     }
 
     [Theory]
@@ -325,8 +325,8 @@ public sealed class InputE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
         await Expect(Name(sample, "accept")).ToHaveTextAsync("受け入れテスト");
         Assert.False(answer.GetProperty("accepted").GetBoolean());
         await Expect(sample.Reason).ToHaveTextAsync("スケジュールが変更されました。再実行してください");
-        await Expect(Name(sample, "pages")).ToHaveTextAsync("画面の作成");
-        await Expect(Name(sample, "api")).ToHaveTextAsync("API の作成");
+        await Expect(Name(sample, "pages")).ToHaveTextAsync("画面作成");
+        await Expect(Name(sample, "api")).ToHaveTextAsync("API 作成");
     }
 
     [Fact]

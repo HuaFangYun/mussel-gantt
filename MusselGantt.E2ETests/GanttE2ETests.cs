@@ -26,7 +26,7 @@ public sealed class GanttE2ETests(AppFixture app) : IClassFixture<AppFixture>, I
     {
         var sample = await OpenAsync(string.Empty, mode);
 
-        await Expect(sample.Cell("needs", "Name")).ToHaveTextAsync("要件の整理");
+        await Expect(sample.Cell("needs", "Name")).ToHaveTextAsync("要件整理");
         await Expect(sample.Cell("needs", "Duration")).ToHaveTextAsync("5日");
         await Expect(sample.Bar("needs")).ToBeVisibleAsync();
         await Expect(sample.Bar("approve").Locator(".mussel-gantt-diamond")).ToHaveCountAsync(1);

@@ -232,7 +232,7 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
         await Expect(Preview(sample)).ToHaveCountAsync(0);
         await Expect(sample.Cell("prepare", "Duration")).ToHaveTextAsync(duration ?? string.Empty);
         await Expect(sample.Page.Locator(".mussel-gantt-cell.mussel-gantt-tentative")).ToHaveCountAsync(0);
-        await Expect(sample.Cell("fix", "Name")).ToHaveTextAsync("不具合の修正");
+        await Expect(sample.Cell("fix", "Name")).ToHaveTextAsync("不具合修正");
         Assert.Equal(version, await sample.VersionAsync());
     }
 
@@ -291,7 +291,7 @@ public sealed class ConstraintE2ETests(AppFixture app) : IClassFixture<AppFixtur
         await sample.Cell("fix", "Name").ClickAsync(new() { Button = MouseButton.Right }).ConfigureAwait(true);
         await sample.MenuItem("「制約タイプ」を表示").ClickAsync().ConfigureAwait(true);
         await sample.Cell("fix", "Name").ClickAsync(new() { Button = MouseButton.Right }).ConfigureAwait(true);
-        await sample.MenuItem("「制約日」を表示").ClickAsync().ConfigureAwait(true);
+        await sample.MenuItem("「制約の指定日」を表示").ClickAsync().ConfigureAwait(true);
         await Expect(sample.ColumnHeader("ConstraintDate")).ToHaveCountAsync(1).ConfigureAwait(true);
         await sample.ShowColumnsAsync(true).ConfigureAwait(true);
     }

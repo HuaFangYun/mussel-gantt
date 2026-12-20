@@ -113,7 +113,7 @@ public sealed class ScheduleStatusTests
 
     [Theory]
     [InlineData("en-US", 4.2, "Behind schedule (4.2d)")]
-    [InlineData("ja-JP", 4.2, "進捗の遅れ(4.2日)")]
+    [InlineData("ja-JP", 4.2, "進捗遅延(4.2日)")]
     [InlineData("en-US", 6.08, "Behind schedule (6.1d)")]
     [InlineData("en-US", 0.04, "Behind schedule (0.1d)")]
     [InlineData("en-US", 5, "Behind schedule (5d)")]

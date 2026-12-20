@@ -28,7 +28,7 @@ public sealed class OperationTests : BunitContext
         Assert.Equal((Nov(5), Nov(11)), DatesOf(gantt, "a"));
         Assert.Equal(Nov(12), DatesOf(gantt, "b").Start);
         Assert.Contains("b", pushed!);
-        Assert.Equal("2 task(s) moved.", result.Notice);
+        Assert.Equal("Tasks rescheduled: 2", result.Notice);
         Assert.Equal(gantt.Snapshot.Version, result.Version);
     }
 
@@ -57,7 +57,7 @@ public sealed class OperationTests : BunitContext
 
         Assert.Equal((Nov(3), Nov(9), 75), (DatesOf(gantt, "a").Start, DatesOf(gantt, "a").Finish, gantt.Find("a")!.Progress));
         Assert.False(finishBeforeStart.Accepted);
-        Assert.Equal("The finish is before the start.", finishBeforeStart.Reason);
+        Assert.Equal("The finish date is earlier than the start date.", finishBeforeStart.Reason);
     }
 
     [Fact]
@@ -72,8 +72,8 @@ public sealed class OperationTests : BunitContext
 
         Assert.True(moved.Accepted);
         Assert.Equal((Nov(3), Nov(9)), DatesOf(gantt, "a"));
-        Assert.Equal("This change is not allowed for the task.", resized.Reason);
-        Assert.Equal("This change is not allowed for the task.", milestone.Reason);
+        Assert.Equal("This task can't be changed.", resized.Reason);
+        Assert.Equal("This task can't be changed.", milestone.Reason);
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public sealed class OperationTests : BunitContext
         view.Render(parameters => parameters.Add(static p => p.ReadOnly, true));
         var readOnly = await Run(view, x => x.CommitTaskAsync(GanttOperation.Progress, "c", 90, false, gantt.Snapshot.Version, group.Rejections, null));
 
-        Assert.Equal("This change is not allowed for the task.", moved.Reason);
+        Assert.Equal("This task can't be changed.", moved.Reason);
         Assert.True(progress.Accepted);
         Assert.False(group.Accepted);
         Assert.False(readOnly.Accepted);
@@ -164,8 +164,8 @@ public sealed class OperationTests : BunitContext
         var family = await Run(view, x => x.CommitConnectAsync("g", "a", GanttDependencyType.FinishToStart, gantt.Snapshot.Version, cycle.Rejections, null));
         var allowed = await Run(view, x => x.CommitConnectAsync("a", "c", GanttDependencyType.StartToStart, gantt.Snapshot.Version, family.Rejections, null));
 
-        Assert.Equal("The dependency would make a cycle.", cycle.Reason);
-        Assert.Equal("Task 2 is this task, one of its groups or one of its subtasks.", family.Reason);
+        Assert.Equal("This would create a circular dependency.", cycle.Reason);
+        Assert.Equal("Task 2 is this task, a parent task, or a subtask.", family.Reason);
         Assert.True(allowed.Accepted);
         Assert.Equal(GanttDependencyType.StartToStart, gantt.Snapshot.FindDependency("a", "c")!.Type);
         Assert.Equal("c", connected!.SuccessorId);
@@ -197,7 +197,7 @@ public sealed class OperationTests : BunitContext
 
         Assert.True(result.Accepted);
         Assert.Equal(new GanttLag(2, GanttLagUnit.CalendarDays), gantt.Snapshot.FindDependency("a", "b")!.Lag);
-        Assert.Equal("'two' cannot be read.", unreadable.Reason);
+        Assert.Equal("The value 'two' can't be read.", unreadable.Reason);
     }
 
     [Fact]

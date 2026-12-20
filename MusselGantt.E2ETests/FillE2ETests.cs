@@ -64,7 +64,7 @@ public sealed class FillE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await sample.Page.WaitForTimeoutAsync(300);
 
         Assert.Equal(version, await sample.VersionAsync());
-        await Expect(sample.Cell("api", "Name")).ToHaveTextAsync("API の作成");
+        await Expect(sample.Cell("api", "Name")).ToHaveTextAsync("API 作成");
     }
 
     [Theory]

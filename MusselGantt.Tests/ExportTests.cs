@@ -46,7 +46,7 @@ public sealed class ExportTests : BunitContext
         var result = await pending!.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
 
         Assert.Null(result.Content);
-        Assert.Equal("The image is larger than the browser can draw.", result.Error!.Message);
+        Assert.Equal("The image is too large for the browser to draw.", result.Error!.Message);
         Assert.Empty(view.FindAll(".mussel-gantt-export"));
     }
 

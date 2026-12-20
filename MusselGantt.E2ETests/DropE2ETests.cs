@@ -62,7 +62,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         var api = await SamplePage.RectAsync(sample.Row("api"));
         var name = await SamplePage.RectAsync(sample.Cell("api", "Name"));
 
-        await LiftAsync(sample, Source(sample, "テストの準備"), x, (float)(api[1] + api[3] - 4));
+        await LiftAsync(sample, Source(sample, "テスト準備"), x, (float)(api[1] + api[3] - 4));
         var line = sample.Page.Locator(".mussel-gantt-reorder-line");
         await Expect(line).ToBeVisibleAsync();
         await Expect(line).Not.ToHaveClassAsync(new Regex("mussel-gantt-reorder-bad"));
@@ -78,7 +78,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         var ids = await IdsAsync(sample);
         var added = ids[Array.IndexOf(ids, "api") + 1];
         Assert.Equal("batch", ids[Array.IndexOf(ids, "api") + 2]);
-        await Expect(sample.Cell(added, "Name")).ToHaveTextAsync("テストの準備");
+        await Expect(sample.Cell(added, "Name")).ToHaveTextAsync("テスト準備");
         Assert.Equal(await sample.Row("api").GetAttributeAsync("aria-level"), await sample.Row(added).GetAttributeAsync("aria-level"));
         await Expect(sample.ActiveCell(added, "Name")).ToHaveCountAsync(1);
         await Expect(line).ToHaveCountAsync(0);
@@ -134,7 +134,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
     {
         var sample = await OpenAsync(string.Empty, "server");
         var page = sample.Page;
-        var source = Source(sample, "性能の調整");
+        var source = Source(sample, "性能調整");
         var x = await TimelineXAsync(sample);
         var total = await SamplePage.RectAsync(page.Locator(".mussel-gantt-table .mussel-gantt-row.mussel-gantt-total"));
         var person = await SamplePage.RectAsync(Person(sample, "aoki"));
@@ -162,7 +162,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
     public async Task ARefusedDropShowsTheReasonAndKeepsTheSource()
     {
         var sample = await OpenAsync("?refuse=true", "server");
-        var source = Source(sample, "テストの準備");
+        var source = Source(sample, "テスト準備");
         var x = await TimelineXAsync(sample);
         var person = await SamplePage.RectAsync(Person(sample, "suzuki"));
         var count = await sample.Rows.CountAsync();
@@ -185,7 +185,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         var x = await TimelineXAsync(sample);
         var check = await SamplePage.RectAsync(sample.Row("check"));
 
-        await LiftAsync(sample, Source(sample, "社内の説明会"), x, (float)(check[1] + check[3] - 4));
+        await LiftAsync(sample, Source(sample, "社内説明会"), x, (float)(check[1] + check[3] - 4));
         await Expect(sample.Page.Locator(".mussel-gantt-ghost.mussel-gantt-milestone .mussel-gantt-diamond")).ToHaveCountAsync(1);
         var tag = (await sample.Page.Locator(".mussel-gantt-tag").TextContentAsync() ?? string.Empty).Trim();
         Assert.DoesNotContain("–", tag, StringComparison.Ordinal);
@@ -195,7 +195,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
 
         var ids = await IdsAsync(sample);
         var added = ids[Array.IndexOf(ids, "check") + 1];
-        await Expect(sample.Cell(added, "Name")).ToHaveTextAsync("社内の説明会");
+        await Expect(sample.Cell(added, "Name")).ToHaveTextAsync("社内説明会");
         await Expect(sample.Cell(added, "Duration")).ToHaveTextAsync("0日");
         await Expect(sample.Cell(added, "Start")).ToHaveTextAsync(tag);
         await Expect(sample.Bar(added).Locator(".mussel-gantt-diamond")).ToHaveCountAsync(1);
@@ -328,7 +328,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         var above = (float)((await SamplePage.RectAsync(sample.Root))[1] - 10);
         var before = (await sample.ScrollAsync())[0];
 
-        await LiftAsync(sample, Source(sample, "性能の調整"), X(person), above);
+        await LiftAsync(sample, Source(sample, "性能調整"), X(person), above);
         await page.Mouse.MoveAsync(edge, above, new() { Steps = 4 });
         await page.Mouse.MoveAsync(edge, Y(person), new() { Steps = 10 });
         await page.WaitForTimeoutAsync(500);
@@ -341,7 +341,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         await page.Keyboard.PressAsync("Escape");
         await page.Mouse.UpAsync();
         await Expect(page.Locator(".mussel-gantt-ghost")).ToHaveCountAsync(0);
-        await Expect(Source(sample, "性能の調整")).ToHaveCountAsync(1);
+        await Expect(Source(sample, "性能調整")).ToHaveCountAsync(1);
     }
 
     [Fact]
@@ -356,7 +356,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
         var x = await TimelineXAsync(sample);
         var left = await page.EvaluateAsync<float>("() => document.querySelector('.mussel-gantt-splitter').getBoundingClientRect().right");
 
-        await LiftAsync(sample, Source(sample, "性能の調整"), x, Y(person));
+        await LiftAsync(sample, Source(sample, "性能調整"), x, Y(person));
         await page.Mouse.MoveAsync(left - 60, Y(person), new() { Steps = 4 });
         var before = (await sample.ScrollAsync())[0];
         Assert.True(before > 100);
@@ -377,7 +377,7 @@ public sealed class DropE2ETests(AppFixture app) : IClassFixture<AppFixture>, IA
     {
         var sample = await OpenAsync(string.Empty, "server", true);
         var page = sample.Page;
-        var source = Source(sample, "性能の調整");
+        var source = Source(sample, "性能調整");
         var box = await SamplePage.RectAsync(source);
         var person = await SamplePage.RectAsync(Person(sample, "aoki"));
         var right = await page.EvaluateAsync<double>("() => { const s = document.querySelector('.mussel-gantt-scroller'); return s.getBoundingClientRect().left + s.clientWidth; }");

@@ -41,7 +41,7 @@ public sealed partial class ExportE2ETests(AppFixture app) : IClassFixture<AppFi
         Assert.StartsWith("<svg xmlns=\"http://www.w3.org/2000/svg\"", text, StringComparison.Ordinal);
         Assert.Contains($" xml:lang=\"{await sample.Page.EvaluateAsync<string>("() => document.documentElement.lang")}\"", text[..text.IndexOf('>', StringComparison.Ordinal)], StringComparison.Ordinal);
         Assert.Contains(">タスク名<", text, StringComparison.Ordinal);
-        Assert.Contains(">要件の整理<", text, StringComparison.Ordinal);
+        Assert.Contains(">要件整理<", text, StringComparison.Ordinal);
         Assert.Contains("rotate(45)", text, StringComparison.Ordinal);
         Assert.DoesNotContain("inset(", text, StringComparison.Ordinal);
         Assert.DoesNotContain("<pattern", text, StringComparison.Ordinal);

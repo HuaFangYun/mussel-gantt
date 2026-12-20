@@ -92,7 +92,7 @@ public sealed class BoundParameterTests : BunitContext
 
         await view.InvokeAsync(() => view.Instance.OnToggleResourceAsync("t"));
 
-        Assert.Equal(["Team", "Solo", "Unassigned", "u"], Names(view));
+        Assert.Equal(["Team", "Solo", "Unassigned Tasks", "u"], Names(view));
     }
 
     [Fact]

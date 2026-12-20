@@ -56,9 +56,9 @@ public sealed class CellTests : BunitContext
         var finish = await Commit(view, "c", "Finish", "11/2", progress.Rejections);
         var missing = await Commit(view, "c", "Predecessors", "9", finish.Rejections);
 
-        Assert.Equal((false, "'abc' cannot be read."), (duration.Accepted, duration.Reason));
-        Assert.Equal((false, "'101' is out of range."), (progress.Accepted, progress.Reason));
-        Assert.Equal((false, "The finish is before the start."), (finish.Accepted, finish.Reason));
+        Assert.Equal((false, "The value 'abc' can't be read."), (duration.Accepted, duration.Reason));
+        Assert.Equal((false, "The value '101' is out of range."), (progress.Accepted, progress.Reason));
+        Assert.Equal((false, "The finish date is earlier than the start date."), (finish.Accepted, finish.Reason));
         Assert.False(missing.Accepted);
         Assert.Equal(version, gantt.Snapshot.Version);
     }
@@ -103,7 +103,7 @@ public sealed class CellTests : BunitContext
         var unchanged = await Commit(view, "c", "Name", "Review");
 
         var cell = Assert.Single(first.Cells);
-        Assert.Equal(("1 task(s) moved.", null), (result.Notice, unchanged.Notice));
+        Assert.Equal(("Tasks rescheduled: 1", null), (result.Notice, unchanged.Notice));
         Assert.Equal((Nov(10), Nov(10)), (DatesOf(gantt, "b").Start, DatesOf(gantt, "m").Start));
         Assert.Equal(("a", "Duration", "6"), (cell.TaskId, cell.ColumnId, cell.Text));
         Assert.Contains("b", first.Changes.UpdatedTasks);
@@ -147,7 +147,7 @@ public sealed class CellTests : BunitContext
         gantt.Undo();
 
         Assert.True(result.Accepted);
-        Assert.Equal("1 cell(s) could not be read.", result.Reason);
+        Assert.Equal("Cells that couldn't be read: 1", result.Reason);
         Assert.True(undone);
         Assert.Equal(5, gantt.Snapshot.Tasks.Length);
         Assert.Equal("c", gantt.Find("c")!.Name);
@@ -265,7 +265,7 @@ public sealed class CellTests : BunitContext
         var locked = await Commit(view, "c", "Name", "x", group.Rejections);
         var range = await view.InvokeAsync(() => view.Instance.FillCellsAsync(0, 2, "Progress", "Progress", "70", Stamp(view), locked.Rejections, null));
 
-        Assert.Equal((false, "This change is not allowed for the task."), (group.Accepted, group.Reason));
+        Assert.Equal((false, "This task can't be changed."), (group.Accepted, group.Reason));
         Assert.False(locked.Accepted);
         Assert.True(range.Accepted);
         Assert.Equal((70, 70, "c"), (gantt.Find("a")!.Progress, gantt.Find("b")!.Progress, gantt.Find("c")!.Name));

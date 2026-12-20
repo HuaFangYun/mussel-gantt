@@ -93,10 +93,10 @@ public sealed class CorrectorTests : BunitContext
     }
 
     [Theory]
-    [InlineData("finish", "The finish is before the start.")]
-    [InlineData("parent", "This change is not allowed for the task.")]
-    [InlineData("id", "This change is not allowed for the task.")]
-    [InlineData("progress", "This change is not allowed for the task.")]
+    [InlineData("finish", "The finish date is earlier than the start date.")]
+    [InlineData("parent", "This task can't be changed.")]
+    [InlineData("id", "This task can't be changed.")]
+    [InlineData("progress", "This task can't be changed.")]
     public async Task ACorrectionAgainstTheRulesIsRefusedWithAReason(string correction, string reason)
     {
         var gantt = Sample();
@@ -130,7 +130,7 @@ public sealed class CorrectorTests : BunitContext
         var result = await Commit(view, "c", "Name", "x");
 
         Assert.False(result.Accepted);
-        Assert.Equal("The finish is before the start.", result.Reason);
+        Assert.Equal("The finish date is earlier than the start date.", result.Reason);
         Assert.Equal("c", gantt.Find("c")!.Name);
     }
 

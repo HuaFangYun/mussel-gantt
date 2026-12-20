@@ -49,8 +49,8 @@ public sealed class BindingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
 
         await sample.Page.Locator("[data-action=change]").ClickAsync();
 
-        await Expect(Item(sample, "画面の設計").Locator("td").Nth(3)).ToHaveTextAsync(Day(17));
-        await Expect(Item(sample, "画面の作成").Locator("td").Nth(2)).ToHaveTextAsync(Day(18));
+        await Expect(Item(sample, "画面設計").Locator("td").Nth(3)).ToHaveTextAsync(Day(17));
+        await Expect(Item(sample, "画面作成").Locator("td").Nth(2)).ToHaveTextAsync(Day(18));
         await Expect(Item(sample, "準備").Locator("td").Nth(3)).ToHaveTextAsync(Day(17));
         await Expect(sample.Cell("5", "Start")).ToContainTextAsync(Day(18));
     }
@@ -65,12 +65,12 @@ public sealed class BindingE2ETests(AppFixture app) : IClassFixture<AppFixture>,
         await sample.Cell("7", "Name").ClickAsync();
         await sample.Keyboard.PressAsync("Alt+ArrowRight");
 
-        await Expect(Item(sample, "確かめ").Locator("td").Nth(2)).ToHaveTextAsync(Day(28));
-        await Expect(Item(sample, "確かめ").Locator("td").Nth(3)).ToHaveTextAsync(Day(30));
+        await Expect(Item(sample, "確認").Locator("td").Nth(2)).ToHaveTextAsync(Day(28));
+        await Expect(Item(sample, "確認").Locator("td").Nth(3)).ToHaveTextAsync(Day(30));
         await sample.Page.Locator("input[data-action=monday]").UncheckAsync();
         await sample.Cell("7", "Name").ClickAsync();
         await sample.Keyboard.PressAsync("Alt+ArrowRight");
-        await Expect(Item(sample, "確かめ").Locator("td").Nth(2)).ToHaveTextAsync(Day(29));
+        await Expect(Item(sample, "確認").Locator("td").Nth(2)).ToHaveTextAsync(Day(29));
     }
 
     [Theory]
